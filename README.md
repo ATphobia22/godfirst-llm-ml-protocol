@@ -1,7 +1,7 @@
 # GodFirst LLM/ML Protocol (G1P)
 
 A universal, open, Christ‑anchored protocol for governing AI and machine learning systems.  
-Created and declared by **Anthony J. Tucker**, Mount Vernon, Indiana.
+Created For God and His Love for Me.
 
 Designed to protect children, expose deception, ensure transparency, and uphold human dignity.
 
