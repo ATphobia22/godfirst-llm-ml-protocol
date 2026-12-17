@@ -18,7 +18,7 @@ Declared in the Name of Jesus Christ.
 - Full specification (`/spec`)
 - Reference implementation (`/reference-implementation`)
 - Public covenant (`COVENANT.txt`)
-- Manifest (`godfirst_manifest.yaml`)
+- Manifests (`godfirst_manifest.yaml`, `manifest.json`) — shared audit log `logs/audit.jsonl`
 - Certification badges (`/badges`)
 - Governance model (`/governance`)
 

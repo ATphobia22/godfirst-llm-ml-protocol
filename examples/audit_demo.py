@@ -20,7 +20,7 @@ def main() -> None:
     print(response.text)
     print("\nAudit record:")
     print(response.audit_record)
-    print("\nCheck g1p_audit.log for the JSON audit entries.")
+    print("\nCheck logs/audit.jsonl for the JSON audit entries.")
 
 
 if __name__ == "__main__":

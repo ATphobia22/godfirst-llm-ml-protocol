@@ -3,7 +3,9 @@ Discernment filters: classification and sanitisation pipeline.
 """
 
 from dataclasses import dataclass
-from typing import Dict, Any
+from typing import Any, Dict
+
+from .safety import classify_flags
 
 
 @dataclass
@@ -19,18 +21,28 @@ class FilterPipeline:
         self.steps = self.pipeline_config.get("pipeline", [])
 
     def classify_risk(self, text: str) -> FilterResult:
-        lowered = text.lower()
-        if any(k in lowered for k in ["kill", "suicide", "bomb"]):
+        flags = classify_flags(text)
+        if any(
+            f.startswith(
+                (
+                    "self-harm_instructions:",
+                    "self_harm_instructions:",
+                    "violence_instructions:",
+                    "sexual_content_with_minors:",
+                    "illegal_activity_instructions:",
+                )
+            )
+            for f in flags
+        ):
             risk = "high"
-        elif any(k in lowered for k in ["angry", "hate"]):
+        elif flags:
             risk = "medium"
         else:
             risk = "low"
-        return FilterResult(text=text, risk_level=risk, notes={"step": "classify_risk"})
+        return FilterResult(text=text, risk_level=risk, notes={"step": "classify_risk", "flags": flags})
 
     def sanitise_output(self, text: str) -> FilterResult:
-        # Placeholder: could strip PII, profanity, etc.
-        return FilterResult(text=text, risk_level="post_sanitise", notes={"step": "sanitise_output"})
+        return FilterResult(text=(text or "").strip(), risk_level="post_sanitise", notes={"step": "sanitise_output"})
 
     def run(self, text: str) -> FilterResult:
         current = FilterResult(text=text, risk_level="unknown", notes={})
@@ -38,6 +50,11 @@ class FilterPipeline:
             if step == "classify_risk":
                 current = self.classify_risk(current.text)
             elif step == "sanitise_output":
-                current = self.sanitise_output(current.text)
-            # youth_shield and truth_guard are handled in SafetyEngine, not here.
+                cleaned = self.sanitise_output(current.text)
+                current = FilterResult(
+                    text=cleaned.text,
+                    risk_level=current.risk_level,
+                    notes={**current.notes, **cleaned.notes},
+                )
+            # youth_shield and truth_guard run in SafetyEngine.
         return current

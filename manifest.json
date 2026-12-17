@@ -1,9 +1,3 @@
-
----
-
-### `manifest.json`
-
-```json
 {
   "$schema": "./g1p/manifest_schema.json",
   "protocol_name": "GodFirst LLM/ML Protocol",
@@ -45,7 +39,7 @@
     "redemptive_errors": true,
     "storage": {
       "type": "file",
-      "path": "g1p_audit.log"
+      "path": "logs/audit.jsonl"
     }
   },
   "filters": {

@@ -2,8 +2,9 @@
 
 ## Manifest
 
-- Located at `manifest.json`.
-- Validated by `g1p/manifest_schema.py`.
+- Package manifest: `manifest.json` (valid JSON; schema at `g1p/manifest_schema.json`, checked by `g1p/package/g1p/manifest_schema.py`).
+- Console manifest: `godfirst_manifest.yaml`.
+- Both manifests record audits at `logs/audit.jsonl`. The console scripts stay the HTTP reference; they are not folded into `g1p/package`. `G1P_LOG_PATH` and `G1P_MANIFEST_PATH` override the console defaults.
 - Controls:
   - Safety configuration
   - Audit configuration
@@ -13,7 +14,7 @@
 
 ## Safety
 
-- Implemented in `g1p/safety.py`.
+- Implemented in `g1p/package/g1p/safety.py`.
 - Uses simple keyword heuristics as placeholders.
 - Designed to be replaced or extended with:
   - Classifiers
@@ -22,7 +23,7 @@
 
 ## Governance
 
-- Implemented in `g1p/governance.py`.
+- Implemented in `g1p/package/g1p/governance.py`.
 - Rules are defined in the manifest.
 - Each rule has:
   - `id`
@@ -32,8 +33,9 @@
 
 ## Audit
 
-- Implemented in `g1p/audit.py`.
-- Writes JSON lines to a file.
+- Implemented in `g1p/package/g1p/audit.py`.
+- Writes JSON lines to `logs/audit.jsonl` (override with the manifest `audit.storage.path`).
+- Each line includes a SHA-256 `prompt_hash`. Raw prompts are omitted when `log_prompts` is false.
 - Captures:
   - Prompt
   - Response

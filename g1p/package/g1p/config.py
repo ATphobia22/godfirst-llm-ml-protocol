@@ -10,6 +10,6 @@ class G1PConfig:
     youth_shield_enabled: bool = True
     truth_guard_enabled: bool = True
     audit_enabled: bool = True
-    audit_log_path: str = "g1p_audit.log"
+    audit_log_path: str = "logs/audit.jsonl"
     default_youth_mode: str = "strict"
     manifest_path: Optional[str] = None
