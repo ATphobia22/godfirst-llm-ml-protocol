@@ -1,19 +1,22 @@
 # G1S implementation roadmap
 
-## P0 completed (on main)
-1. Privacy-by-default audit
-2. PolicyDecision + ActionRequest
-3. Fail-closed pre-tool authorization
-4. Untrusted-content scaffolding
-5. Unit tests + CI
+## P0 completed
+Privacy-first audit, PolicyDecision, ActionRequest, fail-closed tools, tests, CI.
 
-## P1 completed (on main)
-6. Capability-declared adapters (`capabilities.py`, `g1s_capabilities` on backends)
-7. Streaming + multimodal gates (`streaming.py`, `Guardrail.stream` / `screen_multimodal`)
-8. Policy packs: consumer, youth, enterprise (`policy/packs.py`; baseline protections immutable)
-9. Evaluation harness (`evaluation.py`) — 8/8 cases pass; CI uploads `reports/g1s-eval.json`
+## P1 completed
+Capability adapters, streaming/multimodal gates, policy packs, evaluation harness.
 
-## P2 (next)
-10. Community review governance and appeals
-11. Conformance evidence bundles + public registry
-12. Accessibility and internationalization audit
+## P2 completed
+- Community governance, appeals, incident response (`governance/`)
+- Conformance evidence bundles (`g1p.conformance`)
+- Opt-in registry format (`conformance/registry*.json`)
+- i18n message catalog (en/es) + accessibility notes (`g1p.i18n`, `docs/i18n`)
+
+## P3 completed
+- Versioning policy (`governance/VERSIONING.md`)
+- Conformance CLI (`python -m g1p.conformance.cli`)
+- CI artifacts for eval + evidence bundle + registry
+- Package 0.2.0
+
+## Future
+Independent assessor network, multi-language policy term packs, WCAG UI audit for badge pages, formal mapping tables to NIST/ISO/OWASP/EU AI Act (complementary only).
