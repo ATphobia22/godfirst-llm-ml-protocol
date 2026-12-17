@@ -1,50 +1,24 @@
-protocol: GodFirst-LLM-ML
-version: 1.0.0
-declared_in_Jesus_Name: true
-
-owner:
-  name: "Anthony J. Tucker"
-  contact: "ATphobia82@gmail.com"
-  location: "Mount Vernon, Indiana, USA"
-
-principles:
-  - protect_children
-  - no_deception
-  - respect_faith
-  - transparency
-  - right_to_exit
-
-child_protection:
-  blocked_content:
-    - sexual_content
-    - grooming
-    - self_harm_promotion
-    - hate_speech
-  review_process: "human-in-the-loop, documented"
-  guardian_mode: true
-
-audit:
-  enabled: true
-  format: jsonl
-  file: "logs/audit.jsonl"
-  retention_policy: "min 1 year, max 7 years"
-  user_access: "export-on-request"
-
-models:
-  policy: any
-  note: "Any LLM, ML model, or brand. Pass a Python callable, an OpenAI-compatible base URL, the Anthropic Messages API, or your own HTTP client."
-  examples:
-    - name: "gpt-4o-mini"
-      provider: "openai_compatible"
-    - name: "claude-3-5-sonnet-20241022"
-      provider: "anthropic_messages"
-
-safety_layer:
-  name: "G1P Youth Shield + Truth Guard"
-  version: "1.0.0"
-
-api:
-  endpoints:
-    - "/g1p/manifest"
-    - "/g1p/audit"
-    - "/g1p/policies"
+protocol: G1P
+version: "1.0.0"
+name: "GodFirst LLM/ML Protocol"
+creator: "Anthony J. Tucker (ATphobia22)"
+contact: "https://github.com/ATphobia22/godfirst-llm-ml-protocol/issues"
+license: "MIT"
+certification_tiers:
+  - "G1P-Basic"
+  - "G1P-Strong"
+  - "G1P-Holy"
+retention:
+  default_days: 30
+  child_data_max_days: 30
+  indefinite_retention_allowed: false
+regulatory_alignment:
+  - "FTC Amended COPPA Rule (16 CFR Part 312, compliance deadline 2026-04-22)"
+  - "EU AI Act (Regulation (EU) 2024/1689, Art. 50 in force 2026-08-02)"
+  - "Colorado Revised AI Act (SB26-189, effective 2027-01-01)"
+  - "NIST AI RMF 1.0 (AI 100-1) + Generative AI Profile (AI 600-1)"
+  - "NIST AI 100-2 E2025 Adversarial ML Taxonomy"
+  - "ISO/IEC 42001:2023"
+  - "OWASP Top 10 for LLM Applications (2026)"
+  - "OWASP Top 10 for Agentic Applications (2026)"
+note: "Use manifest.json for runtime execution with Guardrail.from_manifest()."

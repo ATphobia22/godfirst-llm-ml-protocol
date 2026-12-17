@@ -1,65 +1,48 @@
-name: CI
+name: G1P CI
 
 on:
   push:
-    branches: [main, g1s-v0.1-foundation]
+    branches: ["main"]
   pull_request:
-    branches: [main]
+    branches: ["main"]
 
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-latest
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install
+
+      - name: Compile-check all Python files
+        run: python -m compileall -q g1p/package/g1p examples tests g1p_api.py
+
+      - name: Run full test suite
+        run: PYTHONPATH=g1p/package python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Run 20-case evaluation suite (strict)
+        run: PYTHONPATH=g1p/package python -m g1p.cli eval --strict
+
+      - name: Generate and verify conformance bundle
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-      - name: Unit tests
-        run: |
-          PYTHONPATH=g1p/package python -m unittest discover -s tests -v
-      - name: G1S named suites
-        run: |
-          PYTHONPATH=g1p/package python -m unittest \
-            tests.test_g1s_decision tests.test_g1s_p1 tests.test_g1s_p2 tests.test_g1s_p4 \
-            tests.test_recommendations -v
-      - name: Evaluation harness
-        run: |
-          mkdir -p reports
-          PYTHONPATH=g1p/package python -m g1p.evaluation --report reports/g1s-eval.json
-      - name: Conformance evidence bundle
-        run: |
-          mkdir -p reports conformance
-          PYTHONPATH=g1p/package python -m g1p.conformance.cli \
-            --out reports/g1s-evidence-bundle.json \
-            --registry conformance/registry.json
-      - name: Complete demo smoke
+          mkdir -p artifacts
+          PYTHONPATH=g1p/package python -m g1p.conformance.cli --output artifacts/conformance-bundle.json
+          PYTHONPATH=g1p/package python -m g1p.conformance.cli --verify artifacts/conformance-bundle.json
+
+      - name: Check 2026 regulatory compliance report
+        run: PYTHONPATH=g1p/package python -m g1p.cli compliance --manifest manifest.json --format markdown
+
+      - name: Run all 5 example demos
         run: |
           PYTHONPATH=g1p/package python examples/g1s_complete_demo.py
-      - name: Upload reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: g1s-reports-py${{ matrix.python-version }}
-          path: |
-            reports/
-            conformance/registry.json
-          if-no-files-found: warn
-
-  lint-syntax:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Syntax check
-        run: |
-          python -m compileall g1p/package/g1p -q
+          PYTHONPATH=g1p/package python examples/safety_layer_demo.py
+          PYTHONPATH=g1p/package python examples/coppa_2026_consent_demo.py
+          PYTHONPATH=g1p/package python examples/eu_ai_act_art50_demo.py
+          PYTHONPATH=g1p/package python examples/co_sb26_189_admt_demo.py

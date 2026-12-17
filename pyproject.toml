@@ -1,20 +1,41 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "godfirst-g1p"
-version = "0.3.1"
-description = "GodFirst Standard (G1S) / G1P guardrail for any LLM, ML model, or brand."
+name = "godfirst-llm-ml-protocol"
+version = "1.0.0"
+description = "Zero-dependency Python 3.10+ safety, governance, and 2026 regulatory compliance protocol for LLM and agentic AI systems."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
-license = { text = "MIT" }
-authors = [{ name = "Anthony J. Tucker" }]
-keywords = ["ai", "llm", "guardrail", "safety", "g1s", "g1p", "godfirst"]
+authors = [
+  { name = "Anthony J. Tucker" }
+]
+keywords = ["ai-safety", "llm-governance", "guardrails", "coppa", "eu-ai-act", "nist-ai-rmf", "owasp-llm"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Security",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/ATphobia22/godfirst-llm-ml-protocol"
-Repository = "https://github.com/ATphobia22/godfirst-llm-ml-protocol"
+Issues = "https://github.com/ATphobia22/godfirst-llm-ml-protocol/issues"
+
+[project.scripts]
+g1p = "g1p.cli:main"
+g1p-server = "g1p.server:main"
+g1p-eval = "g1p.evaluation:cli_main"
+g1p-conformance = "g1p.conformance.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["g1p/package"]
+include = ["g1p*"]

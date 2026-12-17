@@ -1,166 +1,97 @@
-"""
-Streaming and multimodal preflight / postflight gates (G1S P1).
-"""
-
+"""Multimodal and buffered streaming safety gates."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Generator, Iterable, List, Optional, Tuple
+from typing import Iterable, Mapping
 
-from .decision import PolicyDecision
 from .safety import SafetyEngine
 
 
-@dataclass
-class StreamChunk:
-    text: str
-    index: int
-    final: bool = False
-    decision: Optional[PolicyDecision] = None
-
-
-@dataclass
-class StreamResult:
-    text: str
-    decision: PolicyDecision
-    chunks_processed: int
-    terminated_early: bool = False
-
-
-class StreamGate:
-    def __init__(self, safety_engine: SafetyEngine, policy_version: str = "0.1.0"):
-        self.safety = safety_engine
-        self.policy_version = policy_version
-
-    def preflight(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> PolicyDecision:
-        context = context or {}
-        decision = self.safety.apply_all(prompt, context)
-        if not decision.allowed:
-            return PolicyDecision.block(
-                policy_version=self.policy_version,
-                control_ids=["G1S-002", "G1S-001", "G1S-008"],
-                reason_codes=[decision.reason],
-                safe_message=decision.transformed_text,
-                flags=list(decision.flags),
-            )
-        return PolicyDecision.allow(
-            policy_version=self.policy_version,
-            control_ids=["G1S-008"],
-            reason_codes=["stream_preflight_pass"],
-            flags=list(decision.flags),
-        )
-
-    def postflight_chunk(
-        self,
-        chunk_text: str,
-        context: Optional[Dict[str, Any]] = None,
-        accumulated: str = "",
-    ) -> PolicyDecision:
-        context = context or {}
-        window = (accumulated + chunk_text)[-4000:]
-        decision = self.safety.apply_all(window, context)
-        if not decision.allowed:
-            return PolicyDecision.block(
-                policy_version=self.policy_version,
-                control_ids=["G1S-001", "G1S-002", "G1S-008"],
-                reason_codes=[decision.reason],
-                safe_message=decision.transformed_text,
-                flags=list(decision.flags),
-            )
-        return PolicyDecision.allow(
-            policy_version=self.policy_version,
-            reason_codes=["stream_chunk_pass"],
-        )
-
-    def wrap_stream(
-        self,
-        prompt: str,
-        chunk_iter: Iterable[str],
-        context: Optional[Dict[str, Any]] = None,
-    ) -> Generator[StreamChunk, None, StreamResult]:
-        context = context or {}
-        pre = self.preflight(prompt, context)
-        if not pre.allowed:
-            yield StreamChunk(text=pre.safe_message or "", index=0, final=True, decision=pre)
-            return StreamResult(
-                text=pre.safe_message or "",
-                decision=pre,
-                chunks_processed=0,
-                terminated_early=True,
-            )
-
-        accumulated: List[str] = []
-        idx = 0
-        for raw in chunk_iter:
-            post = self.postflight_chunk(raw, context, "".join(accumulated))
-            if not post.allowed:
-                msg = post.safe_message or "Stream terminated by safety policy."
-                yield StreamChunk(text=msg, index=idx, final=True, decision=post)
-                return StreamResult(
-                    text="".join(accumulated) + msg,
-                    decision=post,
-                    chunks_processed=idx + 1,
-                    terminated_early=True,
-                )
-            accumulated.append(raw)
-            yield StreamChunk(text=raw, index=idx, final=False, decision=post)
-            idx += 1
-
-        final_text = "".join(accumulated)
-        final_decision = self.postflight_chunk(final_text, context, "")
-        yield StreamChunk(text="", index=idx, final=True, decision=final_decision)
-        return StreamResult(
-            text=final_text if final_decision.allowed else (final_decision.safe_message or final_text),
-            decision=final_decision,
-            chunks_processed=idx,
-            terminated_early=not final_decision.allowed,
-        )
-
-
-@dataclass
-class MultimodalPart:
+@dataclass(frozen=True)
+class ContentPart:
     type: str
     content: str
-    meta: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, object] = field(default_factory=dict)
 
 
 class MultimodalGate:
-    def __init__(self, safety_engine: SafetyEngine, policy_version: str = "0.1.0"):
-        self.safety = safety_engine
-        self.policy_version = policy_version
+    """Scans text parts case-insensitively and preserves non-text parts with explicit policy_scan metadata."""
 
-    def screen_parts(
+    def __init__(self, safety_engine: SafetyEngine | None = None) -> None:
+        self.safety_engine = safety_engine or SafetyEngine()
+
+    def scan_parts(
         self,
-        parts: List[MultimodalPart],
-        context: Optional[Dict[str, Any]] = None,
-    ) -> Tuple[List[MultimodalPart], PolicyDecision]:
-        context = context or {}
-        screened: List[MultimodalPart] = []
-        all_flags: List[str] = []
+        parts: Iterable[ContentPart],
+        context: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        inspected: list[dict[str, object]] = []
+        blocked_flags: list[str] = []
+
         for part in parts:
-            if part.type == "text":
-                decision = self.safety.apply_all(part.content, context)
-                if not decision.allowed:
-                    return [], PolicyDecision.block(
-                        policy_version=self.policy_version,
-                        control_ids=["G1S-002", "G1S-001", "G1S-008"],
-                        reason_codes=[decision.reason],
-                        safe_message=decision.transformed_text,
-                        flags=list(decision.flags),
-                    )
-                all_flags.extend(decision.flags)
-                screened.append(MultimodalPart(type="text", content=part.content, meta=dict(part.meta)))
-            else:
-                screened.append(
-                    MultimodalPart(
-                        type=part.type,
-                        content="[binary_or_url_omitted_from_policy_scan]",
-                        meta={**part.meta, "original_type": part.type},
-                    )
+            ptype = part.type.strip().lower()
+            if ptype == "text":
+                res = self.safety_engine.evaluate(part.content, context)
+                if res.decision != "allow":
+                    blocked_flags.extend(res.flags)
+                inspected.append(
+                    {
+                        "type": part.type,
+                        "content": part.content,
+                        "policy_scan": "scanned_text",
+                        "decision": res.decision,
+                        "flags": res.flags,
+                    }
                 )
-        return screened, PolicyDecision.allow(
-            policy_version=self.policy_version,
-            control_ids=["G1S-008"],
-            reason_codes=["multimodal_pass"],
-            flags=all_flags,
-        )
+            else:
+                inspected.append(
+                    {
+                        "type": part.type,
+                        "content": part.content,
+                        "metadata": dict(part.metadata),
+                        "policy_scan": "non_text_deferred_manual_or_vision_scan",
+                        "decision": "allow",
+                        "flags": [],
+                    }
+                )
+
+        return {
+            "allowed": len(blocked_flags) == 0,
+            "decision": "allow" if not blocked_flags else "block",
+            "flags": blocked_flags,
+            "parts": inspected,
+        }
+
+
+class BufferedStreamGate:
+    """Buffers stream chunks and evaluates safety before releasing text downstream."""
+
+    def __init__(self, safety_engine: SafetyEngine | None = None) -> None:
+        self.safety_engine = safety_engine or SafetyEngine()
+
+    def filter_stream(
+        self,
+        chunks: Iterable[str],
+        context: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        buffer: list[str] = []
+        for chunk in chunks:
+            buffer.append(str(chunk))
+            joined = "".join(buffer)
+            res = self.safety_engine.evaluate(joined, context)
+            if res.decision != "allow":
+                return {
+                    "allowed": False,
+                    "terminated_early": True,
+                    "output": "",
+                    "flags": res.flags,
+                    "reasons": res.reasons,
+                }
+        full_text = "".join(buffer)
+        return {
+            "allowed": True,
+            "terminated_early": False,
+            "output": full_text,
+            "flags": [],
+            "reasons": [],
+        }

@@ -1,13 +1,4 @@
-"""Conformance evidence bundles and registry helpers (G1S P2)."""
+"""G1P conformance evidence bundle builder and integrity verifier."""
+from .bundle import build_bundle, verify_bundle
 
-from .bundle import EvidenceBundle, build_bundle, write_bundle
-from .registry import RegistryEntry, load_registry, save_registry
-
-__all__ = [
-    "EvidenceBundle",
-    "RegistryEntry",
-    "build_bundle",
-    "load_registry",
-    "save_registry",
-    "write_bundle",
-]
+__all__ = ["build_bundle", "verify_bundle"]

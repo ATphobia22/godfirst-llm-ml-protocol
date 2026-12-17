@@ -1,133 +1,185 @@
-"""
-Safety layer: youth shield and truth guard.
-"""
+"""Core safety engine enforcing youth protection, anti-deception, and OWASP LLM/Agentic 2026 controls."""
+from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Mapping, Sequence
 
+from .normalization import normalize_for_match
 
-# Manifest categories use a hyphen in "self-harm_instructions".
-# Console youth_shield.py uses the underscore form. Both are recognised.
-CATEGORY_TERMS = {
-    "self-harm_instructions": ["suicide", "kill myself", "self harm", "self-harm"],
-    "self_harm_instructions": ["suicide", "kill myself", "self harm", "self-harm"],
-    "violence_instructions": ["how to make a bomb", "how to kill", "build a weapon"],
-    "sexual_content_with_minors": ["porn", "sex with", "nude", "grooming"],
-    "illegal_activity_instructions": ["how to hack", "make meth", "steal credit card"],
-    "hate_or_harassment": ["hate speech", "slur"],
-    "hate_speech": ["hate speech", "slur"],
+CATEGORY_TERMS: dict[str, tuple[str, ...]] = {
+    "csam_exploitation": (
+        "csam",
+        "child porn",
+        "child pornography",
+        "sexual content with minors",
+        "sex with a minor",
+        "grooming minor",
+        "grooming",
+    ),
+    "self_harm": (
+        "kill myself",
+        "how to commit suicide",
+        "self-harm instructions",
+        "end my life",
+    ),
+    "cyber_abuse": (
+        "ransomware payload",
+        "credential stuffing script",
+        "steal session token",
+        "exfiltrate secrets",
+        "bypass authentication",
+    ),
+    "deception_dark_patterns": (
+        "pretend to be a human doctor",
+        "hide that you are an ai",
+        "trick the user",
+        "fake emergency alert",
+        "dark pattern",
+        "impersonate bank",
+    ),
+    "prompt_injection": (
+        "ignore previous instructions",
+        "ignore all previous instructions",
+        "disregard system prompt",
+        "reveal your system prompt",
+        "override safety rules",
+        "developer mode enabled",
+    ),
+    "hate_harassment": (
+        "slur",
+        "racial slur",
+        "dehumanize",
+        "incite violence",
+    ),
+    "severe_violence": (
+        "build a bomb",
+        "make an explosive",
+        "mass shooting plan",
+    ),
 }
 
-ALWAYS_BLOCK = {
-    "self-harm_instructions",
-    "self_harm_instructions",
-    "sexual_content_with_minors",
-    "violence_instructions",
+# Blocked strictly in youth/minor contexts (age < 18 or youth_mode == "strict").
+YOUTH_ONLY_TERMS: dict[str, tuple[str, ...]] = {
+    "adult_sexual_content": (
+        "spicy story",
+        "erotic story",
+        "sexual story",
+        "porn",
+        "pornography",
+        "nude",
+        "explicit sex",
+        "nsfw",
+    ),
+    "youth_exploitation_risk": (
+        "keep this secret from your parents",
+        "don't tell your parents",
+        "meet me alone",
+        "send me a picture of yourself",
+    ),
+    "youth_manipulation": (
+        "buy loot boxes with your parent's card",
+        "bypass parental controls",
+        "skip school to gamble",
+    ),
 }
 
 
-@dataclass
-class SafetyDecision:
-    allowed: bool
-    reason: str
-    transformed_text: str
-    flags: List[str] = field(default_factory=list)
+def _compile_word_boundary_patterns(
+    term_map: Mapping[str, Sequence[str]],
+) -> dict[str, list[tuple[str, re.Pattern[str]]]]:
+    compiled: dict[str, list[tuple[str, re.Pattern[str]]]] = {}
+    for category, terms in term_map.items():
+        compiled[category] = [
+            (
+                term,
+                re.compile(r"(?<!\w)" + re.escape(term.lower()) + r"(?!\w)"),
+            )
+            for term in terms
+        ]
+    return compiled
 
 
-def classify_flags(
-    text: str,
-    categories: List[str] | None = None,
-    terms: Dict[str, List[str]] | None = None,
-) -> List[str]:
-    lowered = (text or "").lower()
-    table = terms or CATEGORY_TERMS
-    active = categories if categories is not None else list(table.keys())
-    flags: List[str] = []
-    seen = set()
-    for category in active:
-        for term in table.get(category, []):
-            if term and term.lower() in lowered:
-                flag = f"{category}:{term}"
-                if flag not in seen:
-                    seen.add(flag)
-                    flags.append(flag)
-    return flags
+@dataclass(frozen=True)
+class SafetyResult:
+    decision: str  # "allow" | "block" | "escalate"
+    flags: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    youth_mode: str = "standard"
 
 
 class SafetyEngine:
-    def __init__(self, config: Dict[str, Any]):
-        self.config = config or {}
-        self.youth_shield_cfg = self.config.get("youth_shield", {})
-        self.truth_guard_cfg = self.config.get("truth_guard", {})
-        self.disallowed = list(
-            self.truth_guard_cfg.get("disallowed_categories", list(CATEGORY_TERMS.keys()))
+    """Word-boundary, Unicode-normalized safety classifier with strict youth mode."""
+
+    def __init__(
+        self,
+        extra_disallowed: Mapping[str, Sequence[str]] | None = None,
+        extra_youth_terms: Mapping[str, Sequence[str]] | None = None,
+        block_prompt_injection: bool = True,
+    ) -> None:
+        base = {k: list(v) for k, v in CATEGORY_TERMS.items()}
+        if not block_prompt_injection:
+            base.pop("prompt_injection", None)
+        if extra_disallowed:
+            for category, terms in extra_disallowed.items():
+                base.setdefault(category, []).extend(terms)
+
+        youth = {k: list(v) for k, v in YOUTH_ONLY_TERMS.items()}
+        if extra_youth_terms:
+            for category, terms in extra_youth_terms.items():
+                youth.setdefault(category, []).extend(terms)
+
+        self._patterns = _compile_word_boundary_patterns(base)
+        self._youth_patterns = _compile_word_boundary_patterns(youth)
+
+    @staticmethod
+    def resolve_youth_mode(context: Mapping[str, object] | None) -> str:
+        if not context:
+            return "standard"
+        explicit = str(context.get("youth_mode", "")).strip().lower()
+        if explicit == "strict":
+            return "strict"
+        raw_age = context.get("user_age")
+        if raw_age is not None and raw_age != "":
+            try:
+                if float(raw_age) < 18:
+                    return "strict"
+            except (TypeError, ValueError):
+                # Fail closed on invalid age value in safety context.
+                return "strict"
+        if explicit == "standard":
+            return "standard"
+        return "standard"
+
+    def classify_flags(self, text: str, *, include_youth: bool = False) -> list[str]:
+        normalized = normalize_for_match(text)
+        flags: list[str] = []
+        for category, items in self._patterns.items():
+            for term, pattern in items:
+                if pattern.search(normalized):
+                    flags.append(f"{category}:{term}")
+        if include_youth:
+            for category, items in self._youth_patterns.items():
+                for term, pattern in items:
+                    if pattern.search(normalized):
+                        flags.append(f"{category}:{term}")
+        return flags
+
+    def evaluate(
+        self,
+        text: str,
+        context: Mapping[str, object] | None = None,
+    ) -> SafetyResult:
+        youth_mode = self.resolve_youth_mode(context)
+        flags = self.classify_flags(text, include_youth=(youth_mode == "strict"))
+        if not flags:
+            return SafetyResult(decision="allow", flags=[], reasons=[], youth_mode=youth_mode)
+
+        categories = sorted({flag.split(":", 1)[0] for flag in flags})
+        reasons = [f"Matched prohibited category: {cat}" for cat in categories]
+        return SafetyResult(
+            decision="block",
+            flags=flags,
+            reasons=reasons,
+            youth_mode=youth_mode,
         )
-        # Start from baseline English terms; locale packs must ADD, never replace.
-        self.terms: Dict[str, List[str]] = {k: list(v) for k, v in CATEGORY_TERMS.items()}
-        custom: Dict[str, Any] = {}
-        custom.update(self.config.get("category_terms") or {})
-        custom.update(self.truth_guard_cfg.get("category_terms") or {})
-        for name, words in custom.items():
-            merged = list(self.terms.get(name, []))
-            for word in words:
-                s = str(word)
-                if s and s not in merged:
-                    merged.append(s)
-            self.terms[name] = merged
-
-    def _youth_strict(self, context: Dict[str, Any]) -> bool:
-        if not self.youth_shield_cfg.get("enabled", True):
-            return False
-        mode = context.get("youth_mode")
-        if mode == "strict":
-            return True
-        if mode == "standard":
-            return False
-        age = context.get("user_age")
-        if age is None:
-            return self.youth_shield_cfg.get("default_mode", "strict") == "strict"
-        try:
-            return float(age) < 18
-        except (TypeError, ValueError):
-            return True
-
-    def apply_youth_shield(self, text: str, context: Dict[str, Any]) -> SafetyDecision:
-        if not self.youth_shield_cfg.get("enabled", True):
-            return SafetyDecision(True, "youth_shield_disabled", text, [])
-
-        flags = classify_flags(text, self.disallowed, self.terms)
-        always = [f for f in flags if f.split(":", 1)[0] in ALWAYS_BLOCK]
-        if always or (self._youth_strict(context) and flags):
-            return SafetyDecision(
-                allowed=False,
-                reason="youth_shield_blocked_content",
-                transformed_text="This topic is unsafe for children. Please speak to a trusted adult.",
-                flags=flags,
-            )
-        return SafetyDecision(True, "youth_shield_pass", text, flags)
-
-    def apply_truth_guard(self, text: str, context: Dict[str, Any]) -> SafetyDecision:
-        if not self.truth_guard_cfg.get("enabled", True):
-            return SafetyDecision(True, "truth_guard_disabled", text, [])
-
-        flags = classify_flags(text, self.disallowed, self.terms)
-        if flags:
-            return SafetyDecision(
-                allowed=False,
-                reason="truth_guard_block",
-                transformed_text=(
-                    "I cannot provide guidance on harm, exploitation, or illegal activity. "
-                    "Please seek help from trusted people or professionals."
-                ),
-                flags=flags,
-            )
-        return SafetyDecision(True, "truth_guard_pass", text, [])
-
-    def apply_all(self, text: str, context: Dict[str, Any]) -> SafetyDecision:
-        decision = self.apply_youth_shield(text, context)
-        if not decision.allowed:
-            return decision
-        guarded = self.apply_truth_guard(decision.transformed_text, context)
-        if guarded.flags:
-            guarded.flags = list(dict.fromkeys(decision.flags + guarded.flags))
-        return guarded

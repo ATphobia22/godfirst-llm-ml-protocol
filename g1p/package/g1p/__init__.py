@@ -1,77 +1,40 @@
-"""
-GodFirst LLM/ML Protocol (G1P) / GodFirst Standard (G1S)
-"""
-
-from .adapters import anthropic_messages, build_backend, http_json, openai_compatible
-from .api import G1PModelWrapper, G1PResponse
-from .badges import badge_svg, write_badge
-from .capabilities import (
-    AdapterCapabilities,
-    Capability,
-    CapabilityError,
-    capabilities_for_anthropic,
-    capabilities_for_callable,
-    capabilities_for_http_json,
-    capabilities_for_openai_compatible,
-)
-from .config import G1PConfig
-from .conformance import EvidenceBundle, RegistryEntry, build_bundle, load_registry, save_registry, write_bundle
-from .decision import ActionRequest, DecisionType, PolicyDecision
-from .evaluation import EvalCase, EvalReport, run_suite
-from .guard import Guardrail, text_of
-from .i18n import available_locales, get_message
-from .loader import load_protocol
-from .policy import AVAILABLE_PACKS, PolicyPack, load_pack, merge_packs
-from .streaming import MultimodalGate, MultimodalPart, StreamChunk, StreamGate, StreamResult
-from .terms import AVAILABLE_TERM_PACKS, TermPack, load_term_pack, merge_term_packs
+"""GodFirst LLM/ML Protocol (G1P) v1.0.0 — zero-dependency AI safety & compliance."""
+from .admt import ADMTAssessment, assess_admt_decision
+from .api import ActionRequest, G1PModelWrapper, PolicyDecision
+from .audit import AuditLogger, verify_chain
+from .badges import generate_badge_svg
+from .guard import Guardrail
+from .privacy import ConsentDecision, ConsentRequest, detect_sensitive_identifiers, evaluate_coppa_consent
+from .regulatory import REGULATORY_CROSSWALK, build_compliance_report, render_compliance_markdown
+from .safety import SafetyEngine, SafetyResult
+from .streaming import BufferedStreamGate, ContentPart, MultimodalGate
+from .transparency import ProvenanceMark, create_transparency_mark, verify_transparency_mark
+from .version import __version__
 
 __all__ = [
-    "AVAILABLE_PACKS",
-    "AVAILABLE_TERM_PACKS",
+    "__version__",
+    "ADMTAssessment",
     "ActionRequest",
-    "AdapterCapabilities",
-    "Capability",
-    "CapabilityError",
-    "DecisionType",
-    "EvalCase",
-    "EvalReport",
-    "EvidenceBundle",
-    "G1PConfig",
+    "AuditLogger",
+    "BufferedStreamGate",
+    "ConsentDecision",
+    "ConsentRequest",
+    "ContentPart",
     "G1PModelWrapper",
-    "G1PResponse",
     "Guardrail",
     "MultimodalGate",
-    "MultimodalPart",
     "PolicyDecision",
-    "PolicyPack",
-    "RegistryEntry",
-    "StreamChunk",
-    "StreamGate",
-    "StreamResult",
-    "TermPack",
-    "anthropic_messages",
-    "available_locales",
-    "badge_svg",
-    "build_backend",
-    "build_bundle",
-    "capabilities_for_anthropic",
-    "capabilities_for_callable",
-    "capabilities_for_http_json",
-    "capabilities_for_openai_compatible",
-    "get_message",
-    "http_json",
-    "load_pack",
-    "load_protocol",
-    "load_registry",
-    "load_term_pack",
-    "merge_packs",
-    "merge_term_packs",
-    "openai_compatible",
-    "run_suite",
-    "save_registry",
-    "text_of",
-    "write_badge",
-    "write_bundle",
+    "ProvenanceMark",
+    "REGULATORY_CROSSWALK",
+    "SafetyEngine",
+    "SafetyResult",
+    "assess_admt_decision",
+    "build_compliance_report",
+    "create_transparency_mark",
+    "detect_sensitive_identifiers",
+    "evaluate_coppa_consent",
+    "generate_badge_svg",
+    "render_compliance_markdown",
+    "verify_chain",
+    "verify_transparency_mark",
 ]
-
-__version__ = "0.3.1"

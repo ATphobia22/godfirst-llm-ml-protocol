@@ -1,41 +1,42 @@
-"""Accessible G1S conformance badge SVG generators (P5). Informational only."""
-
+"""XSS-safe SVG badge generator for G1P-Basic, G1P-Strong, and G1P-Holy certification tiers."""
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Literal
+import html
 
-Level = Literal["Basic", "Strong", "Holy", "Candidate"]
+from .version import __version__
 
-COLORS = {
-    "Basic": ("#0f766e", "#ecfdf5"),
-    "Strong": ("#1d4ed8", "#eff6ff"),
-    "Holy": ("#a16207", "#fefce8"),
-    "Candidate": ("#475569", "#f8fafc"),
+TIER_COLORS = {
+    "G1P-Basic": "#2563eb",
+    "G1P-Strong": "#059669",
+    "G1P-Holy": "#7c3aed",
 }
 
 
-def badge_svg(level: Level = "Candidate", label: str = "G1S", version: str = "0.1") -> str:
-    fg, bg = COLORS.get(level, COLORS["Candidate"])
-    title = f"{label} {level} {version}"
-    desc = (
-        f"Informational GodFirst Standard badge for level {level}, standard version {version}. "
-        "Not an ISO certification or legal seal."
+def generate_badge_svg(
+    level: str = "G1P-Strong",
+    *,
+    label: str = "G1P",
+    version: str = __version__,
+) -> str:
+    """Return an XML/XSS-escaped SVG compliance badge."""
+    color = TIER_COLORS.get(level, "#334155")
+    safe_label = html.escape(str(label), quote=True)
+    safe_level = html.escape(str(level), quote=True)
+    safe_version = html.escape(str(version), quote=True)
+    right_text = f"{safe_level} v{safe_version}"
+
+    left_w = max(56, len(str(label)) * 8 + 18)
+    right_w = max(110, (len(str(level)) + len(str(version)) + 2) * 7 + 18)
+    total_w = left_w + right_w
+
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="24" '
+        f'role="img" aria-label="{safe_label}: {right_text}">'
+        f'<rect width="{left_w}" height="24" rx="4" fill="#1e293b"/>'
+        f'<rect x="{left_w}" width="{right_w}" height="24" rx="4" fill="{color}"/>'
+        f'<text x="{left_w // 2}" y="16" fill="#ffffff" font-family="Verdana,Geneva,sans-serif" '
+        f'font-size="11" text-anchor="middle">{safe_label}</text>'
+        f'<text x="{left_w + right_w // 2}" y="16" fill="#ffffff" font-family="Verdana,Geneva,sans-serif" '
+        f'font-size="11" text-anchor="middle">{right_text}</text>'
+        f"</svg>\n"
     )
-    return f'''<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="200" height="28" role="img" aria-label="{title}">
-  <title>{title}</title>
-  <desc>{desc}</desc>
-  <rect width="200" height="28" rx="4" fill="{bg}" stroke="{fg}" stroke-width="1.5"/>
-  <text x="10" y="18" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="{fg}">
-    {label} · {level} · {version}
-  </text>
-</svg>
-'''
-
-
-def write_badge(path: str | Path, level: Level = "Candidate", version: str = "0.1") -> Path:
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(badge_svg(level=level, version=version), encoding="utf-8")
-    return p

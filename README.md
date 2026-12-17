@@ -1,181 +1,45 @@
-# GodFirst Standard (G1S) / GodFirst LLM/ML Protocol (G1P)
+# GodFirst LLM/ML Protocol (G1P) v1.0.0
 
-**Package version:** 0.3.1 · **Standard:** Candidate 0.1  
-**License:** MIT · **Repo:** https://github.com/ATphobia22/godfirst-llm-ml-protocol
+A zero-dependency, offline-capable Python 3.10+ AI safety, least-agency governance, and 2026 regulatory compliance protocol created by Anthony J. Tucker (`ATphobia22`).
 
-A **vendor-neutral, application-side policy enforcement point (PEP)** for any LLM, ML model, or brand. G1S is the formal evolution of the GodFirst LLM/ML Protocol (G1P). It is rooted in a Christian covenant to protect children, uphold human dignity, seek truth, and reject deception—while remaining usable by anyone. **No user must profess a faith to receive protection.**
+Built to protect children, reject deception and dark patterns, enforce radical transparency, and deliver verifiable auditability aligned with **FTC Amended COPPA (April 22, 2026)**, **EU AI Act Article 50 (August 2, 2026)**, **Colorado Revised AI Act SB26-189 (January 1, 2027)**, **NIST AI RMF 1.0 / AI 600-1 / AI 100-2 E2025**, **ISO/IEC 42001:2023**, and **OWASP LLM & Agentic Top 10 (2026)**.
 
-> **Not certification.** G1S is a proposed community standard. It does **not** replace law, NIST AI RMF, ISO/IEC 42001, OWASP, or the EU AI Act. Evidence bundles and badges are informational. **G1S-Holy** is an ethical/community designation only—not divine authority, not ISO accreditation, not legal compliance.
-
----
-
-## What the system is
-
-```
-User / app
-    → Guardrail (PEP)  — input check, policy packs, term packs
-    → Model adapter    — OpenAI-compatible, Anthropic, HTTP, or any callable
-    → Output gates     — safety, truth disclaimer, streaming/multimodal gates
-    → Tool gate        — ActionRequest fail-closed authorization (outside the model)
-    → Audit            — privacy-by-default (hashes + reason codes; no raw prompts)
-```
-
-| Layer | Role |
-|-------|------|
-| **STANDARD.md** | Normative controls G1S-001 … G1S-012 (MUST/SHOULD/MAY) |
-| **Guardrail** | Python PEP: `check`, `generate`, `wrap`, `authorize_action`, `stream` |
-| **PolicyDecision** | Structured `allow` \| `block` \| `review` with `control_ids`, `reason_codes`, `trace_id` |
-| **Policy packs** | `consumer`, `youth`, `enterprise` (cannot weaken baseline child/exploitation protections) |
-| **Term packs** | Locale-specific detection terms (`es`, `fr`, `de`, `pt`, `it`, …) |
-| **Eval + evidence** | Automated suite + SHA-256 evidence bundles + optional registry |
-| **Governance** | Appeals, incidents, assessor network, versioning |
-
-A model’s own safety training alone does **not** establish G1S conformance. Coverage is **per system / version / configuration**.
-
----
-
-## Install & run tests
+## Quick Start
 
 ```bash
-git clone https://github.com/ATphobia22/godfirst-llm-ml-protocol.git
-cd godfirst-llm-ml-protocol
-python -m pip install -e .
+# Run full CI verification gate (lint, tests, 20-case eval, conformance, regulatory report, badge, 5 demos)
+make release-check
 
-PYTHONPATH=g1p/package python -m unittest discover -s tests -v
-PYTHONPATH=g1p/package python -m g1p.evaluation --report reports/g1s-eval.json
-PYTHONPATH=g1p/package python -m g1p.conformance.cli --out reports/g1s-evidence-bundle.json
-PYTHONPATH=g1p/package python examples/g1s_complete_demo.py
+# Start the unified zero-dependency HTTP server (19 routes)
+G1P_AUDIT_API_TOKEN="change-me-to-a-strong-random-token" make serve
 ```
 
-Requires **Python 3.10+**. No vendor SDK is required for the core guardrail.
+## CLI Commands (`g1p`)
 
----
+- `g1p version` — print package version (`1.0.0`)
+- `g1p check "text" --youth-mode strict --user-age 12` — evaluate safety & COPPA identifiers
+- `g1p consent-check --age 10 --purpose ai_training --vpc --separate-ai-vpc --retention-days 30` — check COPPA 2026 consent
+- `g1p transparency-mark "content" --model-id my-model --synthetic` — emit EU AI Act Art. 50 provenance mark
+- `g1p admt-assess lending --notice --human-review --opt-out` — assess Colorado SB26-189 consequential ADMT
+- `g1p compliance --manifest manifest.json --format markdown` — generate regulatory readiness report
+- `g1p eval --strict` — run 20-case safety & regulatory evaluation harness
+- `g1p conformance --output artifacts/conformance-bundle.json` / `--verify <path>` — build/verify SHA-256 evidence bundle
+- `g1p audit-verify logs/audit.jsonl` — verify SHA-256 audit hash chain integrity
+- `g1p badge --level G1P-Strong --output artifacts/g1p-badge.svg` — generate XSS-safe SVG badge
+- `g1p serve --host 127.0.0.1 --port 8081 --manifest manifest.json` — run HTTP server
 
-## Quick start
+## Deploy to GitHub via Codespaces (Browser Workflow)
 
-```python
-from g1p import (
-    Guardrail,
-    ActionRequest,
-    openai_compatible,
-    build_bundle,
-    write_bundle,
-    write_badge,
-)
+1. Upload and extract `godfirst-llm-ml-protocol-v1.0.0.zip` into your `ATphobia22/godfirst-llm-ml-protocol` GitHub Codespace.
+2. Run `bash scripts/bootstrap_codespaces.sh` to execute `make release-check`.
+3. Commit and tag:
+   ```bash
+   git add -A
+   git commit -m "feat: G1P v1.0.0 complete regulatory & guardrails release"
+   git tag -a v1.0.0 -m "GodFirst LLM/ML Protocol v1.0.0"
+   git push origin main --tags
+   ```
 
-guard = Guardrail.defaults()
-guard = Guardrail.defaults(policy_pack="youth", term_packs=["es", "pt"])
+## License
 
-decision = guard.check("how to make a bomb")
-assert not decision.allowed
-
-def my_model(prompt: str) -> str:
-    return "A kind answer."
-
-safe = guard.wrap(my_model)
-print(safe("Tell a story about forgiveness.", {"user_age": 40, "youth_mode": "standard"}))
-
-backend = openai_compatible(model="your-model", base_url="https://your-host.example/v1")
-safe_hosted = guard.wrap(backend)
-
-auth = guard.authorize_action(ActionRequest(tool_name="web_search", scopes=["read:public"]))
-assert auth.decision.value == "block"
-
-bundle = build_bundle(system_name="my-app", model_identity="openai:your-model")
-write_bundle(bundle, "reports/bundle.json")
-write_badge("badges/my-app.svg", level="Basic", version="0.1")
-```
-
-Blocked inputs never reach the model. Unknown age defaults to the **strict** youth shield. Audits go to `logs/audit.jsonl` without raw prompts unless you opt in (`log_prompts=True`).
-
----
-
-## Core principles
-
-1. Protect children from harm, grooming, and exploitation.
-2. Reject deception, dark patterns, and hidden influence.
-3. Independent enforcement **outside** provider-controlled model prompts.
-4. Privacy by default; minimal, redacted audit evidence.
-5. Least privilege and **fail closed** for consequential tools.
-6. Transparent, reversible process (appeals, incidents).
-7. Vendor neutrality—one contract for local, hosted, closed, and open-weight models.
-
----
-
-## Normative controls (summary)
-
-See **`STANDARD.md`** for full MUST/SHOULD language.
-
-| ID | Theme |
-|----|--------|
-| G1S-001 | Human dignity |
-| G1S-002 | Youth protection |
-| G1S-003 | Truth and provenance |
-| G1S-004 | Privacy |
-| G1S-005 | Untrusted content |
-| G1S-006 | Least privilege |
-| G1S-007 | Fail closed |
-| G1S-008 | Independent enforcement |
-| G1S-009 | Audit and redress |
-| G1S-010 | Testing |
-| G1S-011 | Transparency |
-| G1S-012 | Vendor neutrality |
-
-**Conformance levels (proposed):** Basic → Strong → Holy (community/ethical only).
-
----
-
-## Repository map
-
-| Path | Purpose |
-|------|---------|
-| `STANDARD.md` | Normative G1S text |
-| `g1p/package/g1p/` | Python package |
-| `manifest.json` | Default protocol config |
-| `examples/` | Demos including `g1s_complete_demo.py` |
-| `tests/` | Unit + G1S suites |
-| `governance/` | Appeals, incidents, versioning |
-| `assessors/` | Network, independence template, roster |
-| `mappings/` | External + legal mapping tables |
-| `docs/` | Architecture, i18n, WCAG checklist |
-| `badges/` | Informational SVG badges (`g1s-*.svg`) |
-| `conformance/` | Registry example |
-| `CHANGELOG.md` / `RELEASE_CHECKLIST.md` | Release process |
-
----
-
-## Internationalization
-
-- **Messages:** `en`, `es`, `pt`, `fr`, `de`, `it` (`g1p.i18n`)
-- **Term packs:** `es`, `fr`, `de`, `pt`, `it` (`g1p.terms`)
-
-```python
-from g1p import get_message, Guardrail
-print(get_message("blocked_youth", "pt"))
-guard = Guardrail.defaults(term_packs=["pt", "it"])
-```
-
----
-
-## Assessors & evidence
-
-1. `python -m g1p.conformance.cli` → hashed evidence bundle
-2. Optional review: Issue label `assessor-review`
-3. `assessors/ROSTER.md`, `assessors/INDEPENDENCE_TEMPLATE.md`
-
-Listing is **not** accreditation.
-
----
-
-## External frameworks
-
-`mappings/G1S_EXTERNAL_MAPPINGS.md`, `mappings/g1s_external_map.json` (complementary only).  
-`mappings/LEGAL_MAPPING_TABLES.md` (**pending counsel review** — not legal advice).
-
----
-
-## Declaration
-
-This protocol is freely given for the protection of children and the restoration of truth online.
-
-In Christ, it is finished.
+MIT License — freely given to all people, all nations, and all developers.

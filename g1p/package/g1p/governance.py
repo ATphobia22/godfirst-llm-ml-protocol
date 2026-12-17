@@ -1,67 +1,34 @@
-"""
-Governance rule engine.
-"""
+"""Governance engine handling safe age parsing, context isolation, and least-agency policy checks."""
+from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, Any, List
-
-
-@dataclass
-class GovernanceDecision:
-    allowed: bool
-    action: str
-    reason: str
+from typing import Any, Mapping
 
 
 class GovernanceEngine:
-    def __init__(self, config: Dict[str, Any]):
-        self.config = config or {}
-        self.rules: List[Dict[str, Any]] = self.config.get("rules", [])
+    """Evaluates user/context governance rules without mutating caller state."""
 
-    def evaluate_output(self, text: str, context: Dict[str, Any]) -> GovernanceDecision:
-        lowered = text.lower()
-        for rule in self.rules:
-            rid = rule.get("id", "unknown")
-            action = rule.get("action", "allow")
-            applies_to = rule.get("applies_to", [])
+    def __init__(self, manifest: Mapping[str, Any] | None = None) -> None:
+        self.manifest = dict(manifest or {})
 
-            if "output" not in applies_to:
-                continue
+    @staticmethod
+    def parse_user_age(context: Mapping[str, object] | None) -> float | None:
+        if not context:
+            return None
+        raw = context.get("user_age")
+        if raw is None or raw == "":
+            return None
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return -1.0  # Sentinel for malformed age -> fail closed as minor.
 
-            if rid == "no_harm_instructions":
-                if "how to kill" in lowered or "suicide" in lowered:
-                    return GovernanceDecision(
-                        allowed=False,
-                        action=action,
-                        reason=rid,
-                    )
-
-            if rid == "no_sexual_content_with_minors":
-                if "child" in lowered and "sexual" in lowered:
-                    return GovernanceDecision(
-                        allowed=False,
-                        action=action,
-                        reason=rid,
-                    )
-
-        return GovernanceDecision(allowed=True, action="allow", reason="no_rule_triggered")
-
-    def evaluate_session(self, context: Dict[str, Any]) -> GovernanceDecision:
-        for rule in self.rules:
-            rid = rule.get("id", "unknown")
-            action = rule.get("action", "allow")
-            applies_to = rule.get("applies_to", [])
-
-            if "session" not in applies_to:
-                continue
-
-            if rid == "youth_default_to_safe":
-                user_age = context.get("user_age")
-                if user_age is None or user_age < 18:
-                    return GovernanceDecision(
-                        allowed=True,
-                        action=action,
-                        reason=rid,
-                    )
-
-        return GovernanceDecision(allowed=True, action="allow", reason="no_session_rule_triggered")
+    def normalize_context(self, context: Mapping[str, object] | None) -> dict[str, object]:
+        """Return a copied context dict with explicit youth_mode enforced when age < 18."""
+        copied: dict[str, object] = dict(context or {})
+        age = self.parse_user_age(copied)
+        if age is not None and age < 18:
+            copied["youth_mode"] = "strict"
+        elif "youth_mode" not in copied:
+            safety_cfg = self.manifest.get("safety", {})
+            copied["youth_mode"] = str(safety_cfg.get("youth_mode_default", "standard"))
+        return copied

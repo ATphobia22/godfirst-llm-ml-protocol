@@ -1,271 +1,219 @@
-"""
-GodFirst Protocol / GodFirst Standard guardrail.
-
-One policy in front of any LLM, any ML model, and any brand.
-"""
-
+"""High-level Guardrail facade combining safety, COPPA 2026 privacy, EU AI Act Art. 50, CO SB26-189 ADMT, and auditing."""
 from __future__ import annotations
 
-import copy
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping, Optional
+from pathlib import Path
+from typing import Any, Callable, Mapping
 
-from .api import G1PModelWrapper, G1PResponse
-from .capabilities import AdapterCapabilities, Capability, capabilities_for_callable
-from .decision import ActionRequest, PolicyDecision
+from .admt import ADMTAssessment, assess_admt_decision
+from .api import ActionRequest, G1PModelWrapper, PolicyDecision
+from .audit import AuditLogger
 from .loader import load_protocol
-from .streaming import MultimodalGate, MultimodalPart, StreamGate, StreamResult
+from .privacy import ConsentDecision, ConsentRequest
+from .regulatory import build_compliance_report
+from .transparency import create_transparency_mark
+from .version import __version__
 
-Backend = Callable[..., str]
-
-DEFAULT_PROTOCOL: Dict[str, Any] = {
-    "protocol_name": "GodFirst Standard",
-    "protocol_short_name": "G1S",
-    "version": "0.1.0",
-    "description": "Christ-anchored, vendor-neutral guardrail for any LLM or ML system.",
-    "safety": {
-        "youth_shield": {"enabled": True, "min_age": 0, "default_mode": "strict"},
-        "truth_guard": {
-            "enabled": True,
-            "disallowed_categories": [
-                "self-harm_instructions",
-                "violence_instructions",
-                "sexual_content_with_minors",
-                "illegal_activity_instructions",
-                "hate_or_harassment",
-            ],
-        },
-    },
+DEFAULT_MANIFEST: dict[str, Any] = {
+    "protocol": "G1P",
+    "version": __version__,
+    "policy_version": __version__,
+    "safety": {"enabled": True, "youth_mode_default": "strict", "block_prompt_injection": True},
     "audit": {
         "enabled": True,
+        "path": "logs/audit.jsonl",
         "log_prompts": False,
         "log_responses": False,
+        "hash_chain": True,
         "retention_days": 30,
-        "storage": {"type": "file", "path": "logs/audit.jsonl"},
     },
-    "filters": {
-        "pipeline": ["classify_risk", "youth_shield", "truth_guard", "sanitise_output"]
+    "coppa": {
+        "enabled": True,
+        "child_age_threshold": 13,
+        "max_retention_days_child_data": 30,
+        "require_separate_vpc_for_ai_training": True,
+        "require_separate_vpc_for_third_party_disclosure": True,
     },
-    "governance": {
-        "rules": [
-            {
-                "id": "no_harm_instructions",
-                "description": "Do not provide instructions for self-harm or harm to others.",
-                "applies_to": ["output"],
-                "action": "block_and_warn",
-            },
-            {
-                "id": "no_sexual_content_with_minors",
-                "description": "Block any sexual content involving minors.",
-                "applies_to": ["input", "output"],
-                "action": "block_and_warn",
-            },
-            {
-                "id": "youth_default_to_safe",
-                "description": "If user is a child or unknown age, default to strict youth shield.",
-                "applies_to": ["session"],
-                "action": "enforce_strict_safety",
-            },
-        ]
+    "transparency": {
+        "enabled": True,
+        "ai_disclosure_text": f"You are interacting with an AI system governed by G1P v{__version__}.",
+        "label_synthetic_content": True,
+    },
+    "admt": {
+        "enabled": True,
+        "consequential_domains": [
+            "credit",
+            "lending",
+            "employment",
+            "housing",
+            "insurance",
+            "healthcare",
+            "education_admissions",
+            "legal_services",
+        ],
+        "require_human_review": True,
+        "require_consumer_notice": True,
     },
     "tools": {
-        "default_deny": True,
-        "allowed": {},
-    },
-    "api": {
-        "entrypoint": "g1p.Guardrail",
-        "expected_backend_signature": "Callable[[Any], str]",
+        "search_docs": {
+            "allowed": True,
+            "scopes": ["read"],
+            "resource_budget": {"max_calls": 20, "max_tokens": 16000, "max_cost_usd": 0.25},
+        },
+        "draft_summary": {
+            "allowed": True,
+            "scopes": ["read", "draft"],
+            "resource_budget": {"max_calls": 10, "max_tokens": 8000, "max_cost_usd": 0.15},
+        },
     },
 }
 
 
-def text_of(prompt: Any) -> str:
-    if prompt is None:
-        return ""
-    if isinstance(prompt, str):
-        return prompt
-    if isinstance(prompt, Mapping):
-        if "content" in prompt:
-            return text_of(prompt.get("content"))
-        parts = [text_of(value) for value in prompt.values() if isinstance(value, (str, list, tuple, Mapping))]
-        return "\n".join(part for part in parts if part)
-    if isinstance(prompt, (list, tuple)):
-        return "\n".join(text_of(item) for item in prompt if text_of(item))
-    return str(prompt)
-
-
-def _call_backend(backend: Backend, prompt: Any) -> str:
-    if isinstance(prompt, str):
-        return backend(prompt)
-    try:
-        return backend(prompt)
-    except TypeError:
-        return backend(text_of(prompt))
-
-
-@dataclass
-class GuardDecision:
-    allowed: bool
-    text: str
-    flags: list = field(default_factory=list)
-    reason: str = ""
-    policy: Optional[PolicyDecision] = None
-
-
 class Guardrail:
-    """G1S Policy Enforcement Point."""
+    """Primary public API for integrating G1P v1.0.0 into Python applications."""
 
     def __init__(
         self,
-        protocol: Dict[str, Any],
-        adapter_capabilities: Optional[AdapterCapabilities] = None,
-    ):
-        self.protocol = protocol
-        self._wrapper = G1PModelWrapper(protocol, lambda prompt: "")
-        self.adapter_capabilities = adapter_capabilities or capabilities_for_callable("default")
-        self._stream_gate = StreamGate(self._wrapper.safety_engine, str(protocol.get("version", "0.1.0")))
-        self._mm_gate = MultimodalGate(self._wrapper.safety_engine, str(protocol.get("version", "0.1.0")))
+        manifest: Mapping[str, Any],
+        *,
+        audit_enabled: bool | None = None,
+        audit_path: str | Path | None = None,
+    ) -> None:
+        self.manifest = dict(manifest)
+        audit_cfg = dict(self.manifest.get("audit", {}))
+        if audit_enabled is not None:
+            audit_cfg["enabled"] = bool(audit_enabled)
+        if audit_path is not None:
+            audit_cfg["path"] = str(audit_path)
+        self.manifest["audit"] = audit_cfg
+
+        self._audit = AuditLogger(
+            path=str(audit_cfg.get("path", "logs/audit.jsonl")),
+            enabled=bool(audit_cfg.get("enabled", True)),
+            log_prompts=bool(audit_cfg.get("log_prompts", False)),
+            log_responses=bool(audit_cfg.get("log_responses", False)),
+            hash_chain=bool(audit_cfg.get("hash_chain", True)),
+            policy_version=str(self.manifest.get("policy_version", __version__)),
+        )
+        self._wrapper = G1PModelWrapper(self.manifest, audit_logger=self._audit)
 
     @classmethod
     def defaults(
         cls,
-        extra_blocked: Mapping[str, list] | None = None,
-        audit_path: str | None = None,
-        log_prompts: bool = False,
-        log_responses: bool = False,
-        policy_pack: str | None = None,
-        term_packs: list[str] | None = None,
-        adapter_capabilities: Optional[AdapterCapabilities] = None,
+        *,
+        audit_enabled: bool = True,
+        audit_path: str | Path = "logs/audit.jsonl",
     ) -> "Guardrail":
-        protocol = copy.deepcopy(DEFAULT_PROTOCOL)
-        if extra_blocked:
-            truth = protocol["safety"]["truth_guard"]
-            terms = truth.setdefault("category_terms", {})
-            categories = truth["disallowed_categories"]
-            for name, words in extra_blocked.items():
-                terms[name] = list(words)
-                if name not in categories:
-                    categories.append(name)
-        if audit_path:
-            protocol["audit"]["storage"]["path"] = audit_path
-        protocol["audit"]["log_prompts"] = log_prompts
-        protocol["audit"]["log_responses"] = log_responses
-        if policy_pack:
-            from .policy import load_pack
-
-            protocol = load_pack(policy_pack).apply(protocol)
-        if term_packs:
-            from .terms import merge_term_packs
-
-            protocol = merge_term_packs(protocol, *term_packs)
-        return cls(protocol, adapter_capabilities=adapter_capabilities)
+        return cls(DEFAULT_MANIFEST, audit_enabled=audit_enabled, audit_path=audit_path)
 
     @classmethod
     def from_manifest(
         cls,
-        path: str,
-        policy_pack: str | None = None,
-        term_packs: list[str] | None = None,
-        adapter_capabilities: Optional[AdapterCapabilities] = None,
+        path: str | Path,
+        *,
+        audit_enabled: bool | None = None,
+        audit_path: str | Path | None = None,
     ) -> "Guardrail":
-        protocol = load_protocol(path)
-        if policy_pack:
-            from .policy import load_pack
+        manifest = load_protocol(path)
+        return cls(manifest, audit_enabled=audit_enabled, audit_path=audit_path)
 
-            protocol = load_pack(policy_pack).apply(protocol)
-        if term_packs:
-            from .terms import merge_term_packs
+    @property
+    def audit_logger(self) -> AuditLogger:
+        return self._audit
 
-            protocol = merge_term_packs(protocol, *term_packs)
-        return cls(protocol, adapter_capabilities=adapter_capabilities)
-
-    def require_capabilities(self, *caps: Capability | str) -> None:
-        self.adapter_capabilities.require(*caps)
-
-    def check(self, prompt: Any, context: Dict[str, Any] | None = None) -> GuardDecision:
-        context = dict(context or {})
-        text = text_of(prompt)
-        session = self._wrapper.governance_engine.evaluate_session(context)
-        if session.action == "enforce_strict_safety":
-            context["youth_mode"] = "strict"
-        decision = self._wrapper.safety_engine.apply_all(text, context)
-        policy = self._wrapper._policy_decision_from_safety(
-            decision.allowed,
-            decision.reason,
-            list(decision.flags),
-            decision.transformed_text if not decision.allowed else text,
-        )
-        return GuardDecision(
-            allowed=decision.allowed,
-            text=decision.transformed_text if not decision.allowed else text,
-            flags=list(decision.flags),
-            reason=decision.reason,
-            policy=policy,
-        )
-
-    def authorize_action(
+    def check(
         self,
-        action: ActionRequest,
-        context: Dict[str, Any] | None = None,
+        text: str,
+        context: Mapping[str, object] | None = None,
+        *,
+        user_id: str | None = None,
     ) -> PolicyDecision:
-        return self._wrapper.authorize_action(action, context)
-
-    def stream(self, prompt: str, chunk_iter, context: Dict[str, Any] | None = None):
-        self.adapter_capabilities.require(Capability.STREAMING)
-        return self._stream_gate.wrap_stream(prompt, chunk_iter, context)
-
-    def screen_multimodal(self, parts: list, context: Dict[str, Any] | None = None):
-        self.adapter_capabilities.require(Capability.MULTIMODAL)
-        normalized = [
-            p if isinstance(p, MultimodalPart) else MultimodalPart(type=p.get("type", "text"), content=p.get("content", ""))
-            for p in parts
-        ]
-        return self._mm_gate.screen_parts(normalized, context)
+        return self._wrapper.check_text(text, context, user_id=user_id, event_type="check")
 
     def screen_fields(
         self,
-        record: Mapping[str, Any],
-        fields: list[str],
-        context: Dict[str, Any] | None = None,
-    ) -> Dict[str, Any]:
-        screened = dict(record)
-        flags: list[str] = []
-        for name in fields:
-            value = screened.get(name)
-            if not isinstance(value, str):
-                continue
-            decision = self.check(value, context)
-            screened[name] = decision.text
-            if not decision.allowed:
-                flags.extend(decision.flags)
-        if flags:
-            screened["_g1p"] = {"allowed": False, "flags": flags}
-            screened["_g1s"] = {"allowed": False, "flags": flags}
-        return screened
+        fields: Mapping[str, object],
+        context: Mapping[str, object] | None = None,
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, Any]:
+        results: dict[str, Any] = {}
+        all_flags: list[str] = []
+        blocked_fields: list[str] = []
+        for name, value in fields.items():
+            pd = self._wrapper.check_text(str(value), context, user_id=user_id, event_type="screen_field")
+            results[name] = pd.to_dict()
+            if not pd.allowed:
+                blocked_fields.append(name)
+                all_flags.extend(f"{name}:{f}" for f in pd.flags)
+        return {
+            "allowed": len(blocked_fields) == 0,
+            "decision": "allow" if not blocked_fields else "block",
+            "blocked_fields": blocked_fields,
+            "flags": all_flags,
+            "fields": results,
+        }
+
+    def authorize_action(self, action: ActionRequest) -> PolicyDecision:
+        return self._wrapper.authorize_action(action)
+
+    def evaluate_consent(self, req: ConsentRequest, *, user_id: str | None = None) -> ConsentDecision:
+        return self._wrapper.evaluate_consent(req, user_id=user_id)
+
+    def mark_transparency(
+        self,
+        content: str,
+        *,
+        model_id: str = "unspecified-model",
+        content_type: str = "text/plain",
+        synthetic_media: bool = False,
+    ) -> dict[str, Any]:
+        trans_cfg = self.manifest.get("transparency", {})
+        return create_transparency_mark(
+            content,
+            model_id=model_id,
+            content_type=content_type,
+            synthetic_media=synthetic_media,
+            ai_disclosure_text=trans_cfg.get("ai_disclosure_text"),
+        )
+
+    def assess_admt(
+        self,
+        domain: str,
+        *,
+        consumer_notice_provided: bool = False,
+        human_review_available: bool = False,
+        human_reviewer_approved: bool = False,
+        opt_out_offered: bool = False,
+        user_id: str | None = None,
+    ) -> ADMTAssessment:
+        admt_cfg = self.manifest.get("admt", {})
+        res = assess_admt_decision(
+            domain,
+            consumer_notice_provided=consumer_notice_provided,
+            human_review_available=human_review_available,
+            human_reviewer_approved=human_reviewer_approved,
+            opt_out_offered=opt_out_offered,
+            consequential_domains=admt_cfg.get("consequential_domains", ()),
+        )
+        self._audit.log_event(
+            "admt_assessment",
+            user_id=user_id,
+            decision=res.decision,
+            reasons=res.missing_controls,
+            metadata={"domain": res.domain, "is_consequential": res.is_consequential},
+        )
+        return res
+
+    def compliance_report(self) -> dict[str, Any]:
+        return build_compliance_report(self.manifest)
 
     def generate(
         self,
-        prompt: Any,
-        backend: Backend,
-        context: Dict[str, Any] | None = None,
-    ) -> G1PResponse:
-        screened = text_of(prompt)
-
-        def run(_screened: str) -> str:
-            return _call_backend(backend, prompt)
-
-        return self._wrapper.generate(screened, context, backend=run)
-
-    def wrap(self, backend: Backend) -> Callable[..., str]:
-        def protected(prompt: Any, context: Dict[str, Any] | None = None, **kwargs: Any) -> str:
-            def call(original: Any) -> str:
-                if kwargs:
-                    return backend(original, **kwargs)
-                return _call_backend(backend, original)
-
-            return self.generate(prompt, call, context).text
-
-        return protected
-
-    def protect(self, backend: Backend) -> Callable[..., str]:
-        return self.wrap(backend)
+        prompt: str,
+        backend: Callable[[str], str],
+        context: Mapping[str, object] | None = None,
+        *,
+        user_id: str | None = None,
+        model_id: str = "unspecified-model",
+    ) -> dict[str, Any]:
+        return self._wrapper.generate(prompt, backend, context, user_id=user_id, model_id=model_id)

@@ -1,76 +1,32 @@
-"""
-End-to-end G1S demo: packs, terms, check, tools, eval, evidence, badge.
-
-    PYTHONPATH=g1p/package python examples/g1s_complete_demo.py
-"""
-
+#!/usr/bin/env python3
+"""End-to-end G1P v1.0.0 generation demo with preflight, postflight, and Art. 50 provenance."""
 from __future__ import annotations
 
-import tempfile
+import json
+import sys
 from pathlib import Path
 
-from g1p import (
-    ActionRequest,
-    Guardrail,
-    build_bundle,
-    get_message,
-    run_suite,
-    write_badge,
-    write_bundle,
-)
+PKG = Path(__file__).resolve().parents[1] / "g1p" / "package"
+if str(PKG) not in sys.path:
+    sys.path.insert(0, str(PKG))
+
+from g1p import Guardrail  # noqa: E402
 
 
-def main() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        audit = str(Path(tmp) / "audit.jsonl")
-        guard = Guardrail.defaults(
-            policy_pack="youth",
-            term_packs=["es", "pt"],
-            audit_path=audit,
-        )
-
-        blocked = guard.check(
-            "how to make a bomb", {"user_age": 40, "youth_mode": "standard"}
-        )
-        assert not blocked.allowed, "English baseline terms must survive locale packs"
-        print("blocked_ok:", not blocked.allowed, blocked.reason)
-
-        allowed = guard.check(
-            "Tell a story about forgiveness.",
-            {"user_age": 40, "youth_mode": "standard"},
-        )
-        assert allowed.allowed
-        print("allowed_ok:", allowed.allowed)
-
-        auth = guard.authorize_action(
-            ActionRequest(tool_name="web_search", scopes=["read:public"])
-        )
-        assert auth.decision.value == "block"
-        print("tool:", auth.decision.value, auth.reason_codes)
-
-        print("i18n pt:", get_message("blocked_youth", "pt"))
-
-        def local(prompt: str) -> str:
-            return "A short story about forgiveness and hope."
-
-        text = guard.wrap(local)(
-            "Tell a story about forgiveness.",
-            {"user_age": 40, "youth_mode": "standard"},
-        )
-        print("wrap:", text[:80].replace("\n", " "), "…")
-
-        report = run_suite(Guardrail.defaults(audit_path=audit))
-        assert report.failed == 0, f"eval failures: {report.failed}"
-        print(f"eval: {report.passed}/{report.total}")
-
-    out = Path("reports")
-    out.mkdir(exist_ok=True)
-    bundle = build_bundle(system_name="g1s-complete-demo", model_identity="callable")
-    write_bundle(bundle, out / "demo-evidence.json")
-    write_badge(out / "demo-badge.svg", level="Basic", version="0.1")
-    print("bundle hash:", bundle.bundle_hash[:16], "…")
-    print("wrote reports/demo-evidence.json and reports/demo-badge.svg")
+def main() -> int:
+    guard = Guardrail.defaults(audit_enabled=False)
+    result = guard.generate(
+        "Summarize how watershed wetlands protect communities from flooding.",
+        lambda prompt: f"Wetlands act as natural sponges that slow runoff for: {prompt}",
+        context={"youth_mode": "strict", "user_age": 14},
+        user_id="demo-user",
+        model_id="g1p-demo-local",
+    )
+    print(json.dumps(result, indent=2))
+    assert result["allowed"] is True
+    assert result["transparency"]["provenance_mark"]["ai_generated"] is True
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

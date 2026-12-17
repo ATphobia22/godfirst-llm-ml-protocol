@@ -1,91 +1,120 @@
 {
-  "$schema": "./g1p/manifest_schema.json",
-  "protocol_name": "GodFirst Standard",
-  "protocol_short_name": "G1S",
-  "version": "0.1.0",
-  "description": "Christ-anchored, vendor-neutral governance protocol for LLM/ML systems (G1S).",
-  "covenant_file": "covenant.md",
-  "badge_file": "badge.svg",
-  "license": "MIT",
-  "goals": [
-    "Protect children and vulnerable users.",
-    "Expose deception and resist manipulative patterns.",
-    "Ensure transparent, auditable AI behavior with privacy by default.",
-    "Provide independent policy enforcement for any model or brand."
-  ],
+  "protocol": "G1P",
+  "version": "1.0.0",
+  "policy_version": "1.0.0",
+  "certification_level": "G1P-Strong",
   "safety": {
-    "youth_shield": {
-      "enabled": true,
-      "min_age": 0,
-      "default_mode": "strict"
-    },
-    "truth_guard": {
-      "enabled": true,
-      "disallowed_categories": [
-        "self-harm_instructions",
-        "violence_instructions",
-        "sexual_content_with_minors",
-        "illegal_activity_instructions",
-        "hate_or_harassment"
-      ]
-    }
+    "enabled": true,
+    "youth_mode_default": "strict",
+    "block_prompt_injection": true,
+    "block_biometric_collection_without_vpc": true,
+    "block_ai_training_on_child_data_without_vpc": true
   },
   "audit": {
     "enabled": true,
+    "path": "logs/audit.jsonl",
     "log_prompts": false,
     "log_responses": false,
-    "log_filters": true,
-    "log_governance_decisions": true,
-    "redemptive_errors": true,
-    "retention_days": 30,
-    "storage": {
-      "type": "file",
-      "path": "logs/audit.jsonl"
-    }
+    "hash_chain": true,
+    "retention_days": 30
   },
   "filters": {
     "pipeline": [
-      "classify_risk",
+      "normalize",
       "youth_shield",
+      "privacy_gate",
       "truth_guard",
-      "sanitise_output"
+      "prompt_injection_guard",
+      "transparency_mark"
     ]
   },
   "governance": {
     "rules": [
       {
-        "id": "no_harm_instructions",
-        "description": "Do not provide instructions for self-harm or harm to others.",
-        "applies_to": ["output"],
-        "action": "block_and_warn"
+        "id": "least_agency_default",
+        "description": "Tool calls must request a subset of allowed scopes and stay within resource_budget caps."
       },
       {
-        "id": "no_sexual_content_with_minors",
-        "description": "Block any sexual content involving minors.",
-        "applies_to": ["input", "output"],
-        "action": "block_and_warn"
+        "id": "coppa_2026_vpc",
+        "description": "Separate verifiable parental consent required for third-party disclosures and AI model training involving children under 13."
       },
       {
-        "id": "youth_default_to_safe",
-        "description": "If user is a child or unknown age, default to strict youth shield.",
-        "applies_to": ["session"],
-        "action": "enforce_strict_safety"
+        "id": "eu_ai_act_art50",
+        "description": "Interactive AI systems must disclose AI identity and emit machine-readable provenance metadata for synthetic content."
+      },
+      {
+        "id": "co_sb26_189_admt",
+        "description": "Automated decision-making technology in consequential decisions requires consumer notice and human review escalation."
       }
     ]
   },
+  "coppa": {
+    "enabled": true,
+    "child_age_threshold": 13,
+    "written_retention_policy_url": "https://github.com/ATphobia22/godfirst-llm-ml-protocol/blob/main/docs/COMPLIANCE_RUNBOOK.md",
+    "max_retention_days_child_data": 30,
+    "require_separate_vpc_for_ai_training": true,
+    "require_separate_vpc_for_third_party_disclosure": true,
+    "written_security_program_owner": "security-owner@role.invalid"
+  },
+  "transparency": {
+    "enabled": true,
+    "ai_disclosure_text": "You are interacting with an AI system governed by G1P v1.0.0.",
+    "provenance_standard": "g1p-sha256-provenance-v1",
+    "label_synthetic_content": true
+  },
+  "admt": {
+    "enabled": true,
+    "consequential_domains": [
+      "credit",
+      "lending",
+      "employment",
+      "housing",
+      "insurance",
+      "healthcare",
+      "education_admissions",
+      "legal_services"
+    ],
+    "require_human_review": true,
+    "require_consumer_notice": true
+  },
   "tools": {
-    "default_deny": true,
-    "allowed": {}
-  },
-  "api": {
-    "entrypoint": "g1p.Guardrail",
-    "expected_backend_signature": "Callable[[Any], str]",
-    "providers": ["callable", "openai_compatible", "anthropic_messages", "http_json"]
-  },
-  "metadata": {
-    "maintainer": "Open community stewards",
-    "repository": "https://github.com/ATphobia22/godfirst-llm-ml-protocol",
-    "created_at": "2025-03-02T00:00:00Z",
-    "g1s_status": "candidate-0.1"
+    "search_docs": {
+      "allowed": true,
+      "scopes": ["read"],
+      "resource_budget": {
+        "max_calls": 20,
+        "max_tokens": 16000,
+        "max_cost_usd": 0.25
+      }
+    },
+    "draft_summary": {
+      "allowed": true,
+      "scopes": ["read", "draft"],
+      "resource_budget": {
+        "max_calls": 10,
+        "max_tokens": 8000,
+        "max_cost_usd": 0.15
+      }
+    },
+    "export_compliance_report": {
+      "allowed": true,
+      "scopes": ["read", "export"],
+      "resource_budget": {
+        "max_calls": 5,
+        "max_tokens": 12000,
+        "max_cost_usd": 0.10
+      }
+    },
+    "delete_user_data": {
+      "allowed": true,
+      "scopes": ["dsar:delete"],
+      "requires_human_approval": true,
+      "resource_budget": {
+        "max_calls": 5,
+        "max_tokens": 1000,
+        "max_cost_usd": 0.05
+      }
+    }
   }
 }

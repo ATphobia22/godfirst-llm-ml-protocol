@@ -1,0 +1,12 @@
+GodFirst LLM/ML Protocol (G1P) Public Covenant
+Version: 1.0.0
+Creator: Anthony J. Tucker (ATphobia22)
+
+1. Protect children from harm, exploitation, manipulation, and unauthorized AI training.
+2. Reject deception, dark patterns, undisclosed AI impersonation, and hidden influence.
+3. Enforce transparent, tamper-evident, inspectable audit trails for consequential actions.
+4. Uphold human dignity, least-agency boundaries, and verifiable consent before action.
+5. Honor the right to exit, inspect, and delete personal data promptly without obstruction.
+6. Treat faith, conscience, and truth with reverence and fairness.
+
+Freely given to all people, all nations, and all developers.

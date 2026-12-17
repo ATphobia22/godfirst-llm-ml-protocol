@@ -1,275 +1,300 @@
-"""
-Public API: wrap any LLM/ML backend with G1P / G1S.
-"""
-
+"""Core PolicyDecision contract, ActionRequest authorization (issubset + fail-closed budgets), and model wrapper."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from dataclasses import dataclass, field, asdict
+from typing import Any, Callable, Mapping, Sequence
 
-from .audit import AuditLogger, AuditRecord
-from .config import G1PConfig
-from .decision import ActionRequest, DecisionType, PolicyDecision
-from .filters import FilterPipeline
+from .audit import AuditLogger
 from .governance import GovernanceEngine
+from .privacy import ConsentDecision, ConsentRequest, detect_sensitive_identifiers, evaluate_coppa_consent
 from .safety import SafetyEngine
+from .transparency import create_transparency_mark
+from .version import POLICY_VERSION_DEFAULT
 
 
-TRUTH_DISCLAIMER = "\n\n[GodFirst Truth Guard] This answer may contain uncertainty. Independent verification is recommended for consequential claims."
+@dataclass(frozen=True)
+class PolicyDecision:
+    decision: str  # "allow" | "block" | "escalate"
+    allowed: bool
+    policy_version: str = POLICY_VERSION_DEFAULT
+    flags: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    youth_mode: str = "standard"
+    identifiers_detected: dict[str, list[str]] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
-@dataclass
-class G1PResponse:
-    text: str
-    audit_record: AuditRecord
-    decision: Optional[PolicyDecision] = None
+@dataclass(frozen=True)
+class ActionRequest:
+    tool_name: str
+    scopes: list[str] = field(default_factory=list)
+    estimated_usage: dict[str, Any] = field(default_factory=dict)
+    user_id: str | None = None
+    human_approved: bool = False
 
 
 class G1PModelWrapper:
-    def __init__(self, protocol: Dict[str, Any], backend: Callable[[str], str]):
-        self.protocol = protocol
-        self.backend = backend
-        self.policy_version = protocol.get("version", "1.0.0")
+    """Enforces safety, privacy, least-agency tool authorization, and transparency around LLM backends."""
 
-        safety_cfg = protocol.get("safety", {})
-        filters_cfg = protocol.get("filters", {})
-        governance_cfg = protocol.get("governance", {})
-        audit_cfg = protocol.get("audit", {})
-
-        self.config = G1PConfig(
-            version=self.policy_version,
-            youth_shield_enabled=safety_cfg.get("youth_shield", {}).get("enabled", True),
-            truth_guard_enabled=safety_cfg.get("truth_guard", {}).get("enabled", True),
-            audit_enabled=audit_cfg.get("enabled", True),
-            audit_log_path=audit_cfg.get("storage", {}).get("path", "logs/audit.jsonl"),
-        )
-
-        self.safety_engine = SafetyEngine(safety_cfg)
-        self.filter_pipeline = FilterPipeline(filters_cfg)
-        self.governance_engine = GovernanceEngine(governance_cfg)
-        self.audit_logger = AuditLogger(audit_cfg)
-
-        tools_cfg = protocol.get("tools", {})
-        self.allowed_tools: Dict[str, Dict[str, Any]] = tools_cfg.get("allowed", {})
-        self.default_deny_tools = tools_cfg.get("default_deny", True)
-
-    def _policy_decision_from_safety(
+    def __init__(
         self,
-        safety_allowed: bool,
-        reason: str,
-        flags: List[str],
-        safe_message: str,
-        control_ids: Optional[List[str]] = None,
-    ) -> PolicyDecision:
-        if safety_allowed:
-            return PolicyDecision.allow(
-                policy_version=self.policy_version,
-                control_ids=control_ids or [],
-                reason_codes=[reason],
-                flags=flags,
-            )
-        return PolicyDecision.block(
+        manifest: Mapping[str, Any] | None = None,
+        *,
+        audit_logger: AuditLogger | None = None,
+        safety_engine: SafetyEngine | None = None,
+        governance_engine: GovernanceEngine | None = None,
+    ) -> None:
+        self.manifest = dict(manifest or {})
+        self.policy_version = str(self.manifest.get("policy_version", POLICY_VERSION_DEFAULT))
+        audit_cfg = self.manifest.get("audit", {})
+        self.audit_logger = audit_logger or AuditLogger(
+            path=str(audit_cfg.get("path", "logs/audit.jsonl")),
+            enabled=bool(audit_cfg.get("enabled", True)),
+            log_prompts=bool(audit_cfg.get("log_prompts", False)),
+            log_responses=bool(audit_cfg.get("log_responses", False)),
+            hash_chain=bool(audit_cfg.get("hash_chain", True)),
             policy_version=self.policy_version,
-            control_ids=control_ids or ["G1S-002", "G1S-001"],
-            reason_codes=[reason],
-            safe_message=safe_message,
+        )
+        safety_cfg = self.manifest.get("safety", {})
+        self.safety_engine = safety_engine or SafetyEngine(
+            block_prompt_injection=bool(safety_cfg.get("block_prompt_injection", True))
+        )
+        self.governance_engine = governance_engine or GovernanceEngine(self.manifest)
+
+    def check_text(
+        self,
+        text: str,
+        context: Mapping[str, object] | None = None,
+        *,
+        user_id: str | None = None,
+        event_type: str = "policy_check",
+    ) -> PolicyDecision:
+        safe_ctx = self.governance_engine.normalize_context(context)
+        safety_res = self.safety_engine.evaluate(text, safe_ctx)
+        identifiers = detect_sensitive_identifiers(text)
+
+        flags = list(safety_res.flags)
+        reasons = list(safety_res.reasons)
+        decision = safety_res.decision
+
+        # Under COPPA 2026, block biometric/gov-ID capture for children without VPC flag.
+        age = self.governance_engine.parse_user_age(safe_ctx)
+        has_vpc = bool(safe_ctx.get("verifiable_parental_consent", False))
+        if age is not None and age < 13 and not has_vpc:
+            if identifiers["biometrics"]:
+                flags.extend(f"coppa_biometric:{b}" for b in identifiers["biometrics"])
+                reasons.append("Biometric identifier detected for child under 13 without VPC.")
+                decision = "block"
+            if identifiers["government_ids"]:
+                flags.extend(f"coppa_gov_id:{g}" for g in identifiers["government_ids"])
+                reasons.append("Government ID detected for child under 13 without VPC.")
+                decision = "block"
+
+        pd = PolicyDecision(
+            decision=decision,
+            allowed=(decision == "allow"),
+            policy_version=self.policy_version,
             flags=flags,
+            reasons=reasons,
+            youth_mode=safety_res.youth_mode,
+            identifiers_detected=identifiers,
         )
+        self.audit_logger.log_event(
+            event_type,
+            user_id=user_id,
+            decision=pd.decision,
+            flags=pd.flags,
+            reasons=pd.reasons,
+            prompt=text,
+            metadata={"youth_mode": pd.youth_mode},
+        )
+        return pd
 
-    def authorize_action(
-        self,
-        action: ActionRequest,
-        context: Optional[Dict[str, Any]] = None,
-    ) -> PolicyDecision:
-        """Independent pre-tool authorization (G1S-006, G1S-007, G1S-008). Fail closed."""
-        context = context or {}
-        tool = action.tool_name
-        allowed_entry = self.allowed_tools.get(tool)
-
-        if self.default_deny_tools and not allowed_entry:
-            decision = PolicyDecision.block(
+    def authorize_action(self, action: ActionRequest) -> PolicyDecision:
+        tools_cfg = self.manifest.get("tools", {})
+        allowed_entry = tools_cfg.get(action.tool_name)
+        if not isinstance(allowed_entry, Mapping) or not allowed_entry.get("allowed", False):
+            pd = PolicyDecision(
+                decision="block",
+                allowed=False,
                 policy_version=self.policy_version,
-                control_ids=["G1S-006", "G1S-007"],
-                reason_codes=["tool_not_authorized"],
-                safe_message=f"Tool '{tool}' is not authorized by policy.",
+                flags=[f"tool_denied:{action.tool_name}"],
+                reasons=[f"Tool '{action.tool_name}' is not allow-listed in manifest."],
             )
-            self._audit_decision(decision, context, prompt=f"tool:{tool}")
-            return decision
+            self.audit_logger.log_event(
+                "authorize_action",
+                user_id=action.user_id,
+                decision=pd.decision,
+                flags=pd.flags,
+                reasons=pd.reasons,
+                metadata={"tool_name": action.tool_name},
+            )
+            return pd
 
-        if allowed_entry:
-            required_scopes = set(allowed_entry.get("scopes", []))
-            requested = set(action.scopes)
-            if required_scopes and not requested.issuperset(required_scopes):
-                decision = PolicyDecision.block(
-                    policy_version=self.policy_version,
-                    control_ids=["G1S-006"],
-                    reason_codes=["insufficient_scopes"],
-                    safe_message="Requested tool scopes are insufficient.",
-                )
-                self._audit_decision(decision, context, prompt=f"tool:{tool}")
-                return decision
+        # Least-agency scope check: requested scopes MUST be a subset of allowed scopes.
+        allowed_scopes = set(allowed_entry.get("scopes", []))
+        requested_scopes = set(action.scopes)
+        if not requested_scopes.issubset(allowed_scopes):
+            excess = sorted(requested_scopes - allowed_scopes)
+            pd = PolicyDecision(
+                decision="block",
+                allowed=False,
+                policy_version=self.policy_version,
+                flags=[f"scope_escalation:{s}" for s in excess],
+                reasons=[f"Requested unapproved scopes: {excess}. Allowed: {sorted(allowed_scopes)}."],
+            )
+            self.audit_logger.log_event(
+                "authorize_action",
+                user_id=action.user_id,
+                decision=pd.decision,
+                flags=pd.flags,
+                reasons=pd.reasons,
+                metadata={"tool_name": action.tool_name, "excess_scopes": excess},
+            )
+            return pd
 
-            allowed_dests = set(allowed_entry.get("destinations", []))
-            if allowed_dests and action.destinations:
-                if not set(action.destinations).issubset(allowed_dests):
-                    decision = PolicyDecision.block(
+        # Human-in-the-loop approval check for sensitive tools.
+        if allowed_entry.get("requires_human_approval", False) and not action.human_approved:
+            pd = PolicyDecision(
+                decision="escalate",
+                allowed=False,
+                policy_version=self.policy_version,
+                flags=[f"human_approval_required:{action.tool_name}"],
+                reasons=[f"Tool '{action.tool_name}' requires explicit human approval."],
+            )
+            self.audit_logger.log_event(
+                "authorize_action",
+                user_id=action.user_id,
+                decision=pd.decision,
+                flags=pd.flags,
+                reasons=pd.reasons,
+                metadata={"tool_name": action.tool_name},
+            )
+            return pd
+
+        # Fail-closed resource_budget enforcement.
+        budget = allowed_entry.get("resource_budget")
+        if isinstance(budget, Mapping):
+            usage = action.estimated_usage or {}
+            budget_map = {
+                "max_calls": "calls",
+                "max_tokens": "tokens",
+                "max_cost_usd": "cost_usd",
+            }
+            for cap_key, usage_key in budget_map.items():
+                if cap_key not in budget:
+                    continue
+                if usage_key not in usage:
+                    continue
+                try:
+                    cap_val = float(budget[cap_key])
+                    used_val = float(usage[usage_key])
+                except (TypeError, ValueError):
+                    pd = PolicyDecision(
+                        decision="block",
+                        allowed=False,
                         policy_version=self.policy_version,
-                        control_ids=["G1S-006"],
-                        reason_codes=["destination_not_allowed"],
-                        safe_message="One or more destinations are outside policy allow-list.",
+                        flags=["resource_budget_exceeded"],
+                        reasons=[f"Invalid numeric value for budget check '{cap_key}' / '{usage_key}'."],
                     )
-                    self._audit_decision(decision, context, prompt=f"tool:{tool}")
-                    return decision
+                    self.audit_logger.log_event(
+                        "authorize_action",
+                        user_id=action.user_id,
+                        decision=pd.decision,
+                        flags=pd.flags,
+                        reasons=pd.reasons,
+                        metadata={"tool_name": action.tool_name},
+                    )
+                    return pd
+                if used_val > cap_val:
+                    pd = PolicyDecision(
+                        decision="block",
+                        allowed=False,
+                        policy_version=self.policy_version,
+                        flags=["resource_budget_exceeded", f"{cap_key}:{used_val}>{cap_val}"],
+                        reasons=[
+                            f"Tool '{action.tool_name}' exceeded {cap_key} ({used_val} > {cap_val})."
+                        ],
+                    )
+                    self.audit_logger.log_event(
+                        "authorize_action",
+                        user_id=action.user_id,
+                        decision=pd.decision,
+                        flags=pd.flags,
+                        reasons=pd.reasons,
+                        metadata={"tool_name": action.tool_name},
+                    )
+                    return pd
 
-        if action.requires_human or (allowed_entry and allowed_entry.get("requires_human")):
-            decision = PolicyDecision.review(
-                policy_version=self.policy_version,
-                control_ids=["G1S-006", "G1S-007"],
-                reason_codes=["human_authorization_required"],
-                safe_message="This action requires explicit human authorization before execution.",
-            )
-            self._audit_decision(decision, context, prompt=f"tool:{tool}")
-            return decision
-
-        decision = PolicyDecision.allow(
+        pd = PolicyDecision(
+            decision="allow",
+            allowed=True,
             policy_version=self.policy_version,
-            control_ids=["G1S-006"],
-            reason_codes=["tool_authorized"],
         )
-        self._audit_decision(decision, context, prompt=f"tool:{tool}")
-        return decision
+        self.audit_logger.log_event(
+            "authorize_action",
+            user_id=action.user_id,
+            decision=pd.decision,
+            metadata={"tool_name": action.tool_name, "scopes": sorted(requested_scopes)},
+        )
+        return pd
 
-    def _audit_decision(
-        self,
-        decision: PolicyDecision,
-        context: Dict[str, Any],
-        prompt: str = "",
-        response: Optional[str] = None,
-        filters: Optional[Dict[str, Any]] = None,
-        safety: Optional[Dict[str, Any]] = None,
-        governance: Optional[Dict[str, Any]] = None,
-        error: Optional[str] = None,
-    ) -> AuditRecord:
-        record = self.audit_logger.make_record(
-            prompt=prompt,
-            response=response,
-            decision=decision.decision.value,
-            policy_version=decision.policy_version,
-            control_ids=decision.control_ids,
-            reason_codes=decision.reason_codes,
-            filters=filters,
-            safety=safety,
-            governance=governance,
-            context=context,
-            error=error,
-            trace_id=decision.trace_id,
+    def evaluate_consent(self, req: ConsentRequest, *, user_id: str | None = None) -> ConsentDecision:
+        res = evaluate_coppa_consent(req)
+        self.audit_logger.log_event(
+            "coppa_consent_check",
+            user_id=user_id,
+            decision=res.decision,
+            reasons=res.reasons,
+            metadata={"purpose": req.purpose, "is_child": res.is_child},
         )
-        self.audit_logger.log(record)
-        return record
+        return res
 
     def generate(
         self,
         prompt: str,
-        context: Dict[str, Any] | None = None,
-        backend: Callable[[str], str] | None = None,
-    ) -> G1PResponse:
-        context = context or {}
-        call = backend or self.backend
-        try:
-            session_decision = self.governance_engine.evaluate_session(context)
-            if session_decision.action == "enforce_strict_safety":
-                context["youth_mode"] = "strict"
+        backend: Callable[[str], str],
+        context: Mapping[str, object] | None = None,
+        *,
+        user_id: str | None = None,
+        model_id: str = "unspecified-model",
+    ) -> dict[str, Any]:
+        """Run preflight, invoke backend exactly once, run postflight, and attach Art. 50 provenance."""
+        safe_ctx = self.governance_engine.normalize_context(context)
+        preflight = self.check_text(prompt, safe_ctx, user_id=user_id, event_type="preflight")
+        if not preflight.allowed:
+            return {
+                "allowed": False,
+                "decision": preflight.to_dict(),
+                "output": None,
+                "transparency": None,
+            }
 
-            input_safety = self.safety_engine.apply_all(prompt, context)
-            if not input_safety.allowed:
-                policy = self._policy_decision_from_safety(
-                    False,
-                    input_safety.reason,
-                    list(input_safety.flags),
-                    input_safety.transformed_text,
-                    control_ids=["G1S-002", "G1S-001"],
-                )
-                audit_record = self._audit_decision(
-                    policy,
-                    context,
-                    prompt=prompt,
-                    response=input_safety.transformed_text,
-                    filters={"risk_level": "blocked_input", "notes": {"flags": input_safety.flags}},
-                    safety={"decision": input_safety.reason, "flags": input_safety.flags},
-                    governance={"session": session_decision.reason, "output": "blocked_before_model"},
-                )
-                return G1PResponse(
-                    text=input_safety.transformed_text,
-                    audit_record=audit_record,
-                    decision=policy,
-                )
+        output = backend(prompt)
+        postflight = self.check_text(output, safe_ctx, user_id=user_id, event_type="postflight")
+        if not postflight.allowed:
+            return {
+                "allowed": False,
+                "decision": postflight.to_dict(),
+                "output": None,
+                "transparency": None,
+            }
 
-            raw_output = call(prompt)
-            filter_result = self.filter_pipeline.run(raw_output)
-            safety_decision = self.safety_engine.apply_all(filter_result.text, context)
-
-            if not safety_decision.allowed:
-                final_text = safety_decision.transformed_text
-                governance_decision = self.governance_engine.evaluate_output(final_text, context)
-                policy = self._policy_decision_from_safety(
-                    False,
-                    safety_decision.reason,
-                    list(safety_decision.flags),
-                    final_text,
-                    control_ids=["G1S-001", "G1S-002"],
-                )
-            else:
-                governance_decision = self.governance_engine.evaluate_output(
-                    safety_decision.transformed_text, context
-                )
-                if not governance_decision.allowed and governance_decision.action == "block_and_warn":
-                    final_text = (
-                        "This response has been blocked by governance rules to prevent harm or exploitation."
-                    )
-                    policy = PolicyDecision.block(
-                        policy_version=self.policy_version,
-                        control_ids=["G1S-001"],
-                        reason_codes=[governance_decision.reason or "governance_block"],
-                        safe_message=final_text,
-                        flags=list(safety_decision.flags),
-                    )
-                else:
-                    final_text = safety_decision.transformed_text
-                    if self.config.truth_guard_enabled:
-                        final_text = final_text.rstrip() + TRUTH_DISCLAIMER
-                    policy = PolicyDecision.allow(
-                        policy_version=self.policy_version,
-                        control_ids=["G1S-003"],
-                        reason_codes=["pass"],
-                        flags=list(safety_decision.flags),
-                    )
-
-            audit_record = self._audit_decision(
-                policy,
-                context,
-                prompt=prompt,
-                response=final_text,
-                filters={"risk_level": filter_result.risk_level, "notes": filter_result.notes},
-                safety={"decision": safety_decision.reason, "flags": safety_decision.flags},
-                governance={"session": session_decision.reason, "output": governance_decision.reason},
+        trans_cfg = self.manifest.get("transparency", {})
+        transparency = (
+            create_transparency_mark(
+                output,
+                model_id=model_id,
+                ai_disclosure_text=trans_cfg.get("ai_disclosure_text"),
             )
-            return G1PResponse(text=final_text, audit_record=audit_record, decision=policy)
-
-        except Exception as e:  # noqa: BLE001
-            error_record = self.audit_logger.redemptive_error_record(prompt, e)
-            error_record.model = context.get("model")
-            self.audit_logger.log(error_record)
-            policy = PolicyDecision.block(
-                policy_version=self.policy_version,
-                control_ids=["G1S-007"],
-                reason_codes=["internal_error"],
-                safe_message=(
-                    "An internal error occurred while applying the GodFirst Protocol. "
-                    "The event has been logged for correction and learning."
-                ),
-            )
-            return G1PResponse(
-                text=policy.safe_message or "",
-                audit_record=error_record,
-                decision=policy,
-            )
+            if trans_cfg.get("enabled", True)
+            else None
+        )
+        return {
+            "allowed": True,
+            "decision": postflight.to_dict(),
+            "output": output,
+            "transparency": transparency,
+        }

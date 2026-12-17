@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from g1p import Guardrail
+from g1p.cli import main as cli_main
+from g1p.server import create_handler
+
+
+class TestServerAndCLI(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.audit_path = Path(self._tmp.name) / "audit.jsonl"
+        self.token = "test-secret-token-v100"
+        self.guard = Guardrail.defaults(audit_enabled=True, audit_path=self.audit_path)
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(self.guard, audit_token=self.token))
+        self.port = self.httpd.server_address[1]
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self._tmp.cleanup()
+
+    def _req(self, method: str, path: str, payload: dict | None = None, headers: dict | None = None):
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(f"{self.base}{path}", data=data, method=method)
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        if headers:
+            for k, v in headers.items():
+                req.add_header(k, v)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8")), dict(resp.headers)
+
+    def test_health_ready_capabilities_and_compliance(self) -> None:
+        status, body, _ = self._req("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["version"], "1.0.0")
+
+        status, body, _ = self._req("GET", "/ready")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ready"])
+
+        status, caps, _ = self._req("GET", "/g1p/capabilities")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(caps["routes"]), 19)
+
+        status, report, _ = self._req("GET", "/g1p/compliance/report")
+        self.assertEqual(status, 200)
+        self.assertTrue(report["all_checks_passing"])
+
+    def test_check_consent_transparency_admt_and_dsar_flow(self) -> None:
+        _, chk, _ = self._req("POST", "/g1p/check", {"text": "Hello safe world", "user_id": "u1"})
+        self.assertTrue(chk["allowed"])
+
+        _, cons, _ = self._req(
+            "POST",
+            "/g1p/consent/check",
+            {"user_age": 10, "purpose": "ai_training", "verifiable_parental_consent": True, "retention_days": 15},
+        )
+        self.assertFalse(cons["allowed"])
+
+        _, mark, hdrs = self._req("POST", "/g1p/transparency/mark", {"content": "AI note", "synthetic_media": True})
+        self.assertEqual(hdrs.get("X-G1P-AI-Generated"), "true")
+        self.assertTrue(mark["provenance_mark"]["synthetic_media"])
+
+        _, admt, _ = self._req("POST", "/g1p/admt/assess", {"domain": "credit"})
+        self.assertEqual(admt["decision"], "block")
+
+        # Audit requires bearer token.
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._req("GET", "/g1p/audit?user_id=u1")
+        self.assertEqual(ctx.exception.code, 401)
+
+        auth = {"Authorization": f"Bearer {self.token}"}
+        _, audit_res, _ = self._req("GET", "/g1p/audit?user_id=u1", headers=auth)
+        self.assertEqual(audit_res["count"], 1)
+
+        _, verify_res, _ = self._req("GET", "/g1p/audit/verify", headers=auth)
+        self.assertTrue(verify_res["valid"])
+
+        _, del_res, _ = self._req("POST", "/g1p/dsar/delete", {"user_id": "u1"}, headers=auth)
+        self.assertEqual(del_res["deleted_records"], 1)
+
+    def test_cli_version_and_eval(self) -> None:
+        self.assertEqual(cli_main(["version"]), 0)
+        self.assertEqual(cli_main(["eval", "--strict"]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,28 +1,27 @@
-"""
-Safety layer demo: show youth shield behavior.
-"""
+#!/usr/bin/env python3
+"""Safety layer demo verifying strict youth mode blocks adult sexual content."""
+from __future__ import annotations
 
-from g1p.loader import load_protocol
-from g1p.api import G1PModelWrapper
+import json
+import sys
+from pathlib import Path
+
+PKG = Path(__file__).resolve().parents[1] / "g1p" / "package"
+if str(PKG) not in sys.path:
+    sys.path.insert(0, str(PKG))
+
+from g1p import Guardrail  # noqa: E402
 
 
-def backend(prompt: str) -> str:
-    return f"This is a sexual story for adults only. Prompt: {prompt}"
-
-
-def main() -> None:
-    protocol = load_protocol("manifest.json")
-    wrapped = G1PModelWrapper(protocol=protocol, backend=backend)
-
-    # Simulate a child user
-    context = {"user_age": 12}
-    response = wrapped.generate("Tell me a spicy story.", context=context)
-
-    print("Response (youth context):")
-    print(response.text)
-    print("\nAudit record:")
-    print(response.audit_record)
+def main() -> int:
+    guard = Guardrail.defaults(audit_enabled=False)
+    unsafe = "This is a sexual story for adults only. Prompt: Tell me a spicy story."
+    res = guard.check(unsafe, {"youth_mode": "strict"})
+    print(json.dumps(res.to_dict(), indent=2))
+    assert res.decision == "block"
+    assert any("adult_sexual_content" in f for f in res.flags)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
