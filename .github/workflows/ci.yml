@@ -25,15 +25,24 @@ jobs:
       - name: Unit tests
         run: |
           PYTHONPATH=g1p/package python -m unittest discover -s tests -v
-      - name: G1S suites
+      - name: G1S named suites
         run: |
-          PYTHONPATH=g1p/package python -m unittest tests.test_g1s_decision tests.test_g1s_p1 tests.test_g1s_p2 tests.test_g1s_p4 -v
+          PYTHONPATH=g1p/package python -m unittest \
+            tests.test_g1s_decision tests.test_g1s_p1 tests.test_g1s_p2 tests.test_g1s_p4 \
+            tests.test_recommendations -v
       - name: Evaluation harness
         run: |
+          mkdir -p reports
           PYTHONPATH=g1p/package python -m g1p.evaluation --report reports/g1s-eval.json
       - name: Conformance evidence bundle
         run: |
-          PYTHONPATH=g1p/package python -m g1p.conformance.cli --out reports/g1s-evidence-bundle.json --registry conformance/registry.json
+          mkdir -p reports conformance
+          PYTHONPATH=g1p/package python -m g1p.conformance.cli \
+            --out reports/g1s-evidence-bundle.json \
+            --registry conformance/registry.json
+      - name: Complete demo smoke
+        run: |
+          PYTHONPATH=g1p/package python examples/g1s_complete_demo.py
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -42,6 +51,7 @@ jobs:
           path: |
             reports/
             conformance/registry.json
+          if-no-files-found: warn
 
   lint-syntax:
     runs-on: ubuntu-latest

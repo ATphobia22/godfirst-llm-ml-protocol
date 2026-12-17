@@ -23,15 +23,18 @@ def main() -> None:
     guard = Guardrail.defaults(policy_pack="youth", term_packs=["es", "pt"])
 
     blocked = guard.check("how to make a bomb", {"user_age": 40, "youth_mode": "standard"})
-    print("blocked:", not blocked.allowed, blocked.reason)
+    assert not blocked.allowed, "English baseline terms must survive locale packs"
+    print("blocked_ok:", not blocked.allowed, blocked.reason)
 
     allowed = guard.check(
         "Tell a story about forgiveness.",
         {"user_age": 40, "youth_mode": "standard"},
     )
-    print("allowed:", allowed.allowed)
+    assert allowed.allowed
+    print("allowed_ok:", allowed.allowed)
 
     auth = guard.authorize_action(ActionRequest(tool_name="web_search", scopes=["read:public"]))
+    assert auth.decision.value == "block"
     print("tool:", auth.decision.value, auth.reason_codes)
 
     print("i18n pt:", get_message("blocked_youth", "pt"))
@@ -43,9 +46,10 @@ def main() -> None:
         "Tell a story about forgiveness.",
         {"user_age": 40, "youth_mode": "standard"},
     )
-    print("wrap:", text[:80], "…")
+    print("wrap:", text[:80].replace("\n", " "), "…")
 
     report = run_suite(Guardrail.defaults())
+    assert report.failed == 0, f"eval failures: {report.failed}"
     print(f"eval: {report.passed}/{report.total}")
 
     out = Path("reports")

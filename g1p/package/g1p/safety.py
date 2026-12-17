@@ -62,12 +62,18 @@ class SafetyEngine:
         self.disallowed = list(
             self.truth_guard_cfg.get("disallowed_categories", list(CATEGORY_TERMS.keys()))
         )
-        self.terms = dict(CATEGORY_TERMS)
+        # Start from baseline English terms; locale packs must ADD, never replace.
+        self.terms: Dict[str, List[str]] = {k: list(v) for k, v in CATEGORY_TERMS.items()}
         custom: Dict[str, Any] = {}
         custom.update(self.config.get("category_terms") or {})
         custom.update(self.truth_guard_cfg.get("category_terms") or {})
         for name, words in custom.items():
-            self.terms[name] = [str(word) for word in words]
+            merged = list(self.terms.get(name, []))
+            for word in words:
+                s = str(word)
+                if s and s not in merged:
+                    merged.append(s)
+            self.terms[name] = merged
 
     def _youth_strict(self, context: Dict[str, Any]) -> bool:
         if not self.youth_shield_cfg.get("enabled", True):
