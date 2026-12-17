@@ -73,8 +73,9 @@
     ]
   },
   "api": {
-    "entrypoint": "g1p.api.G1PModelWrapper",
-    "expected_backend_signature": "Callable[[str], str]"
+    "entrypoint": "g1p.Guardrail",
+    "expected_backend_signature": "Callable[[Any], str]",
+    "providers": ["callable", "openai_compatible", "anthropic_messages", "http_json"]
   },
   "metadata": {
     "maintainer": "Open community stewards under Christ",

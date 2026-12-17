@@ -334,16 +334,16 @@ principles:
       <article class="card">
         <h2>Implement G1P</h2>
         <h3>Drop‑in reference implementation</h3>
-        <p>G1P ships with a working reference implementation in Python:</p>
+        <p>Put the GodFirst guardrail in front of any LLM, any ML model, and any brand. Your client stays yours. G1P screens the prompt before the call and the output before it is returned.</p>
         <ul>
+          <li><code>g1p.Guardrail</code> — wrap a callable, an OpenAI-compatible host, Anthropic, or your own HTTP client</li>
           <li><code>youth_shield.py</code> — child‑protection middleware</li>
           <li><code>truth_guard.py</code> — anti‑deception layer</li>
           <li><code>audit_logger.py</code> — JSONL audit logging</li>
-          <li><code>model_gateway.py</code> — G1P‑wrapped LLM access</li>
+          <li><code>model_gateway.py</code> — one call for any model you pass in</li>
           <li><code>g1p_api.py</code> — local HTTP API for manifest, audit, and policies</li>
-          <li><code>g1p_console.py</code> — example console interface</li>
         </ul>
-        <p>Any LLM stack (OpenAI, Anthropic, etc.) can be routed through this gateway to become G1P‑compliant.</p>
+        <p>Blocked requests never reach the model. A house rule is an extra phrase list, not a fork.</p>
       </article>
 
       <aside class="card">

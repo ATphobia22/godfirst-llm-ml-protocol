@@ -31,10 +31,13 @@ audit:
   user_access: "export-on-request"
 
 models:
-  - name: "gpt-4o-mini"
-    provider: "OpenAI"
-  - name: "claude-3-5-sonnet-20241022"
-    provider: "Anthropic"
+  policy: any
+  note: "Any LLM, ML model, or brand. Pass a Python callable, an OpenAI-compatible base URL, the Anthropic Messages API, or your own HTTP client."
+  examples:
+    - name: "gpt-4o-mini"
+      provider: "openai_compatible"
+    - name: "claude-3-5-sonnet-20241022"
+      provider: "anthropic_messages"
 
 safety_layer:
   name: "G1P Youth Shield + Truth Guard"

@@ -13,6 +13,9 @@ from .governance import GovernanceEngine
 from .safety import SafetyEngine
 
 
+TRUTH_DISCLAIMER = "\n\n[GodFirst Truth Guard] This answer may contain uncertainty."
+
+
 @dataclass
 class G1PResponse:
     text: str
@@ -42,8 +45,36 @@ class G1PModelWrapper:
         self.governance_engine = GovernanceEngine(governance_cfg)
         self.audit_logger = AuditLogger(audit_cfg)
 
-    def generate(self, prompt: str, context: Dict[str, Any] | None = None) -> G1PResponse:
+    def _record(
+        self,
+        prompt: str,
+        response: str | None,
+        filters: Dict[str, Any],
+        safety: Dict[str, Any],
+        governance: Dict[str, Any],
+        context: Dict[str, Any],
+        error: str | None = None,
+    ) -> AuditRecord:
+        return AuditRecord(
+            timestamp=time.time(),
+            prompt=prompt,
+            response=response,
+            filters=filters,
+            safety=safety,
+            governance=governance,
+            error=error,
+            user_id=context.get("user_id"),
+            model=context.get("model"),
+        )
+
+    def generate(
+        self,
+        prompt: str,
+        context: Dict[str, Any] | None = None,
+        backend: Callable[[str], str] | None = None,
+    ) -> G1PResponse:
         context = context or {}
+        call = backend or self.backend
         try:
             session_decision = self.governance_engine.evaluate_session(context)
             if session_decision.action == "enforce_strict_safety":
@@ -54,21 +85,18 @@ class G1PModelWrapper:
             input_safety = self.safety_engine.apply_all(prompt, context)
             if not input_safety.allowed:
                 final_text = input_safety.transformed_text
-                audit_record = AuditRecord(
-                    timestamp=time.time(),
-                    prompt=prompt,
-                    response=final_text,
-                    filters={"risk_level": "blocked_input", "notes": {"flags": input_safety.flags}},
-                    safety={"decision": input_safety.reason, "flags": input_safety.flags},
-                    governance={
-                        "session": session_decision.reason,
-                        "output": "blocked_before_model",
-                    },
+                audit_record = self._record(
+                    prompt,
+                    final_text,
+                    {"risk_level": "blocked_input", "notes": {"flags": input_safety.flags}},
+                    {"decision": input_safety.reason, "flags": input_safety.flags},
+                    {"session": session_decision.reason, "output": "blocked_before_model"},
+                    context,
                 )
                 self.audit_logger.log(audit_record)
                 return G1PResponse(text=final_text, audit_record=audit_record)
 
-            raw_output = self.backend(prompt)
+            raw_output = call(prompt)
             filter_result = self.filter_pipeline.run(raw_output)
             safety_decision = self.safety_engine.apply_all(filter_result.text, context)
 
@@ -85,23 +113,24 @@ class G1PModelWrapper:
                     )
                 else:
                     final_text = safety_decision.transformed_text
+                    if self.config.truth_guard_enabled:
+                        final_text = final_text.rstrip() + TRUTH_DISCLAIMER
 
-            audit_record = AuditRecord(
-                timestamp=time.time(),
-                prompt=prompt,
-                response=final_text,
-                filters={"risk_level": filter_result.risk_level, "notes": filter_result.notes},
-                safety={"decision": safety_decision.reason, "flags": safety_decision.flags},
-                governance={
-                    "session": session_decision.reason,
-                    "output": governance_decision.reason,
-                },
+            audit_record = self._record(
+                prompt,
+                final_text,
+                {"risk_level": filter_result.risk_level, "notes": filter_result.notes},
+                {"decision": safety_decision.reason, "flags": safety_decision.flags},
+                {"session": session_decision.reason, "output": governance_decision.reason},
+                context,
             )
             self.audit_logger.log(audit_record)
             return G1PResponse(text=final_text, audit_record=audit_record)
 
         except Exception as e:  # noqa: BLE001
             error_record = self.audit_logger.redemptive_error_record(prompt, e)
+            error_record.user_id = context.get("user_id")
+            error_record.model = context.get("model")
             self.audit_logger.log(error_record)
             return G1PResponse(
                 text=(

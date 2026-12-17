@@ -1,2 +1,2 @@
-openai>=1.40.0
-anthropic>=0.34.0
+# The guardrail uses the Python standard library only.
+# Bring the SDK your model already uses, and pass that client as backend=.

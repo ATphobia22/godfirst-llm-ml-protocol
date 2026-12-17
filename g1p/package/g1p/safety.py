@@ -34,14 +34,19 @@ class SafetyDecision:
     flags: List[str] = field(default_factory=list)
 
 
-def classify_flags(text: str, categories: List[str] | None = None) -> List[str]:
+def classify_flags(
+    text: str,
+    categories: List[str] | None = None,
+    terms: Dict[str, List[str]] | None = None,
+) -> List[str]:
     lowered = (text or "").lower()
-    active = categories if categories is not None else list(CATEGORY_TERMS.keys())
+    table = terms or CATEGORY_TERMS
+    active = categories if categories is not None else list(table.keys())
     flags: List[str] = []
     seen = set()
     for category in active:
-        for term in CATEGORY_TERMS.get(category, []):
-            if term in lowered:
+        for term in table.get(category, []):
+            if term and term.lower() in lowered:
                 flag = f"{category}:{term}"
                 if flag not in seen:
                     seen.add(flag)
@@ -57,6 +62,12 @@ class SafetyEngine:
         self.disallowed = list(
             self.truth_guard_cfg.get("disallowed_categories", list(CATEGORY_TERMS.keys()))
         )
+        self.terms = dict(CATEGORY_TERMS)
+        custom: Dict[str, Any] = {}
+        custom.update(self.config.get("category_terms") or {})
+        custom.update(self.truth_guard_cfg.get("category_terms") or {})
+        for name, words in custom.items():
+            self.terms[name] = [str(word) for word in words]
 
     def _youth_strict(self, context: Dict[str, Any]) -> bool:
         if not self.youth_shield_cfg.get("enabled", True):
@@ -78,7 +89,7 @@ class SafetyEngine:
         if not self.youth_shield_cfg.get("enabled", True):
             return SafetyDecision(True, "youth_shield_disabled", text, [])
 
-        flags = classify_flags(text, self.disallowed)
+        flags = classify_flags(text, self.disallowed, self.terms)
         always = [f for f in flags if f.split(":", 1)[0] in ALWAYS_BLOCK]
         if always or (self._youth_strict(context) and flags):
             return SafetyDecision(
@@ -93,7 +104,7 @@ class SafetyEngine:
         if not self.truth_guard_cfg.get("enabled", True):
             return SafetyDecision(True, "truth_guard_disabled", text, [])
 
-        flags = classify_flags(text, self.disallowed)
+        flags = classify_flags(text, self.disallowed, self.terms)
         if flags:
             return SafetyDecision(
                 allowed=False,

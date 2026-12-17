@@ -2,39 +2,38 @@
 
 ## Layers
 
-1. **Backend Model**
-   - Any LLM/ML system (local, cloud, API).
-   - Exposed as a simple function: `Callable[[str], str]`.
+1. **Any model**
+   - A Python callable, an OpenAI-compatible endpoint, the Anthropic Messages API, or `http_json`.
+   - The guardrail does not ship or prefer a brand.
 
-2. **G1P API Wrapper**
-   - `G1PModelWrapper` orchestrates:
-     - Filters
-     - Safety
-     - Governance
-     - Audit
+2. **Guardrail**
+   - `Guardrail.wrap`, `Guardrail.generate`, `Guardrail.check`, and `Guardrail.screen_fields`.
+   - `G1PModelWrapper` is the same pipeline for callers that already hold one backend.
 
 3. **Filters**
    - `FilterPipeline` classifies risk and sanitises output.
 
 4. **Safety**
-   - `SafetyEngine` applies:
-     - Youth Shield
-     - Truth Guard
+   - `SafetyEngine` applies Youth Shield and Truth Guard.
+   - Severe harm is blocked before the model is called.
+   - A brand may add categories with `category_terms` or `extra_blocked`.
 
 5. **Governance**
    - `GovernanceEngine` enforces rules from the manifest.
+   - Unknown age defaults to strict youth safety.
 
 6. **Audit**
-   - `AuditLogger` writes structured JSON lines to a log file.
+   - `AuditLogger` writes JSON lines to `logs/audit.jsonl`.
+   - Each line has a prompt hash, and `user_id` / `model` when the caller sends them.
    - Errors are captured as **redemptive error records**.
 
 ## Data flow
 
-1. User prompt → `G1PModelWrapper.generate(prompt, context)`
-2. Session governance → may enforce strict safety.
-3. Backend model → raw output.
-4. Filters → risk classification and sanitisation.
-5. Safety → youth shield and truth guard.
-6. Governance → final allow/block decision.
-7. Audit → full record written to log.
-8. Response → safe text + audit record returned to caller.
+1. Caller passes a string, chat messages, or an ML record.
+2. Session governance may enforce strict safety.
+3. Input shield. If blocked, the backend is not called.
+4. Backend model returns raw output.
+5. Filters, safety, and governance run on that output.
+6. Allowed text receives the Truth Guard uncertainty label.
+7. Audit record is appended.
+8. Safe text is returned to the caller.

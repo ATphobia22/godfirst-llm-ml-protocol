@@ -19,6 +19,8 @@ class AuditRecord:
     safety: Dict[str, Any]
     governance: Dict[str, Any]
     error: Optional[str] = None
+    user_id: Optional[str] = None
+    model: Optional[str] = None
 
 
 class AuditLogger:

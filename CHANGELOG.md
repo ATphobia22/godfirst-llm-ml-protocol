@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 — Guardrail for any model
+
+- Added `Guardrail`, the adoption entrypoint for any LLM, ML model, or brand.
+- Backends are a Python callable, any OpenAI-compatible host, the Anthropic Messages API, or a caller-supplied HTTP client. No vendor SDK is required.
+- Brands can add their own blocked phrases with `Guardrail.defaults(extra_blocked=...)`.
+- ML records can be screened by field without sending them to a chat model.
+- `call_model` no longer accepts only two hardcoded model names.
+
+
 ## 1.0.1 — Safety defaults, shared audit path
 
 - Youth shield defaults to safe when age is unknown (`likely_minor=True`).

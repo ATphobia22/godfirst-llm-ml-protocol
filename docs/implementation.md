@@ -1,5 +1,12 @@
 # Implementation details
 
+## Guardrail
+
+- Entry point: `Guardrail` in `g1p/package/g1p/guard.py`.
+- Adapters in `g1p/package/g1p/adapters.py`: callable, OpenAI-compatible HTTP, Anthropic Messages, and `http_json`.
+- A brand adds its own blocked phrases with `Guardrail.defaults(extra_blocked=...)` or `safety.truth_guard.category_terms` in the manifest.
+- ML predictions use `screen_fields` so only named text fields are judged.
+
 ## Manifest
 
 - Package manifest: `manifest.json` (valid JSON; schema at `g1p/manifest_schema.json`, checked by `g1p/package/g1p/manifest_schema.py`).
