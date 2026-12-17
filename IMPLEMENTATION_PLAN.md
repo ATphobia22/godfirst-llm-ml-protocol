@@ -1,24 +1,19 @@
-# G1S implementation roadmap for the existing G1P repository
+# G1S implementation roadmap
 
-## Findings from existing main branch
-- Existing standard-library Python package (`g1p/package/g1p`), `Guardrail.wrap`, `screen_fields`, adapters, youth shield, filters, governance and tests provide a useful foundation.
-- Audit previously defaulted to logging raw prompts/responses; redesign is complete.
-- A safe universal standard cannot promise to control an entire model family without an actual intermediary layer in each deployment.
+## P0 completed (on main)
+1. Privacy-by-default audit
+2. PolicyDecision + ActionRequest
+3. Fail-closed pre-tool authorization
+4. Untrusted-content scaffolding
+5. Unit tests + CI
 
-## P0 completed
-1. Privacy-by-default audit (no raw prompt/response).
-2. PolicyDecision schema + fail-closed tool authorization via ActionRequest.
-3. Independent pre-tool authorization outside the LLM.
-4. Untrusted-content treatment scaffolding.
-5. G1S unit tests and CI workflow.
+## P1 completed (on main)
+6. Capability-declared adapters (`capabilities.py`, `g1s_capabilities` on backends)
+7. Streaming + multimodal gates (`streaming.py`, `Guardrail.stream` / `screen_multimodal`)
+8. Policy packs: consumer, youth, enterprise (`policy/packs.py`; baseline protections immutable)
+9. Evaluation harness (`evaluation.py`) — 8/8 cases pass; CI uploads `reports/g1s-eval.json`
 
-## P1 (next)
-6. Capability-declared model adapters.
-7. Streaming and multimodal gates.
-8. Policy packs (consumer, youth, enterprise).
-9. Versioned evaluation harness and CI reports.
-
-## P2
-10. Community review governance and appeals.
-11. Conformance evidence bundles.
-12. Accessibility and internationalization audit.
+## P2 (next)
+10. Community review governance and appeals
+11. Conformance evidence bundles + public registry
+12. Accessibility and internationalization audit
