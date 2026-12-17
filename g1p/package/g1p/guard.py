@@ -134,6 +134,7 @@ class Guardrail:
         log_prompts: bool = False,
         log_responses: bool = False,
         policy_pack: str | None = None,
+        term_packs: list[str] | None = None,
         adapter_capabilities: Optional[AdapterCapabilities] = None,
     ) -> "Guardrail":
         protocol = copy.deepcopy(DEFAULT_PROTOCOL)
@@ -153,6 +154,10 @@ class Guardrail:
             from .policy import load_pack
 
             protocol = load_pack(policy_pack).apply(protocol)
+        if term_packs:
+            from .terms import merge_term_packs
+
+            protocol = merge_term_packs(protocol, *term_packs)
         return cls(protocol, adapter_capabilities=adapter_capabilities)
 
     @classmethod
@@ -160,6 +165,7 @@ class Guardrail:
         cls,
         path: str,
         policy_pack: str | None = None,
+        term_packs: list[str] | None = None,
         adapter_capabilities: Optional[AdapterCapabilities] = None,
     ) -> "Guardrail":
         protocol = load_protocol(path)
@@ -167,6 +173,10 @@ class Guardrail:
             from .policy import load_pack
 
             protocol = load_pack(policy_pack).apply(protocol)
+        if term_packs:
+            from .terms import merge_term_packs
+
+            protocol = merge_term_packs(protocol, *term_packs)
         return cls(protocol, adapter_capabilities=adapter_capabilities)
 
     def require_capabilities(self, *caps: Capability | str) -> None:
