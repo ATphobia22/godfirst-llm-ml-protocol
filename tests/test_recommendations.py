@@ -48,9 +48,8 @@ class ConsoleShieldTests(unittest.TestCase):
 
 
 class AuditPathTests(unittest.TestCase):
-    def test_console_log_is_repo_relative(self):
-        self.assertNotIn("tucker_console", str(audit_logger.LOG_PATH))
-        self.assertEqual(audit_logger.LOG_PATH.name, "audit.jsonl")
+    def test_log_path_is_inside_the_repo(self):
+        self.assertEqual(audit_logger.LOG_PATH, ROOT / "logs" / "audit.jsonl")
 
     def test_manifests_share_audit_path(self):
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
