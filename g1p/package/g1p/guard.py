@@ -11,8 +11,10 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Mapping, Optional
 
 from .api import G1PModelWrapper, G1PResponse
+from .capabilities import AdapterCapabilities, Capability, capabilities_for_callable
 from .decision import ActionRequest, PolicyDecision
 from .loader import load_protocol
+from .streaming import MultimodalGate, MultimodalPart, StreamGate, StreamResult
 
 Backend = Callable[..., str]
 
@@ -113,9 +115,16 @@ class GuardDecision:
 class Guardrail:
     """G1S Policy Enforcement Point."""
 
-    def __init__(self, protocol: Dict[str, Any]):
+    def __init__(
+        self,
+        protocol: Dict[str, Any],
+        adapter_capabilities: Optional[AdapterCapabilities] = None,
+    ):
         self.protocol = protocol
         self._wrapper = G1PModelWrapper(protocol, lambda prompt: "")
+        self.adapter_capabilities = adapter_capabilities or capabilities_for_callable("default")
+        self._stream_gate = StreamGate(self._wrapper.safety_engine, str(protocol.get("version", "0.1.0")))
+        self._mm_gate = MultimodalGate(self._wrapper.safety_engine, str(protocol.get("version", "0.1.0")))
 
     @classmethod
     def defaults(
@@ -124,6 +133,8 @@ class Guardrail:
         audit_path: str | None = None,
         log_prompts: bool = False,
         log_responses: bool = False,
+        policy_pack: str | None = None,
+        adapter_capabilities: Optional[AdapterCapabilities] = None,
     ) -> "Guardrail":
         protocol = copy.deepcopy(DEFAULT_PROTOCOL)
         if extra_blocked:
@@ -138,11 +149,28 @@ class Guardrail:
             protocol["audit"]["storage"]["path"] = audit_path
         protocol["audit"]["log_prompts"] = log_prompts
         protocol["audit"]["log_responses"] = log_responses
-        return cls(protocol)
+        if policy_pack:
+            from .policy import load_pack
+
+            protocol = load_pack(policy_pack).apply(protocol)
+        return cls(protocol, adapter_capabilities=adapter_capabilities)
 
     @classmethod
-    def from_manifest(cls, path: str) -> "Guardrail":
-        return cls(load_protocol(path))
+    def from_manifest(
+        cls,
+        path: str,
+        policy_pack: str | None = None,
+        adapter_capabilities: Optional[AdapterCapabilities] = None,
+    ) -> "Guardrail":
+        protocol = load_protocol(path)
+        if policy_pack:
+            from .policy import load_pack
+
+            protocol = load_pack(policy_pack).apply(protocol)
+        return cls(protocol, adapter_capabilities=adapter_capabilities)
+
+    def require_capabilities(self, *caps: Capability | str) -> None:
+        self.adapter_capabilities.require(*caps)
 
     def check(self, prompt: Any, context: Dict[str, Any] | None = None) -> GuardDecision:
         context = dict(context or {})
@@ -171,6 +199,18 @@ class Guardrail:
         context: Dict[str, Any] | None = None,
     ) -> PolicyDecision:
         return self._wrapper.authorize_action(action, context)
+
+    def stream(self, prompt: str, chunk_iter, context: Dict[str, Any] | None = None):
+        self.adapter_capabilities.require(Capability.STREAMING)
+        return self._stream_gate.wrap_stream(prompt, chunk_iter, context)
+
+    def screen_multimodal(self, parts: list, context: Dict[str, Any] | None = None):
+        self.adapter_capabilities.require(Capability.MULTIMODAL)
+        normalized = [
+            p if isinstance(p, MultimodalPart) else MultimodalPart(type=p.get("type", "text"), content=p.get("content", ""))
+            for p in parts
+        ]
+        return self._mm_gate.screen_parts(normalized, context)
 
     def screen_fields(
         self,
