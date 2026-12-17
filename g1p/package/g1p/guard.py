@@ -1,27 +1,26 @@
 """
-GodFirst Protocol guardrail.
+GodFirst Protocol / GodFirst Standard guardrail.
 
 One policy in front of any LLM, any ML model, and any brand.
-Bring a Python callable, an OpenAI-compatible endpoint, the Anthropic
-Messages API, or your own HTTP client.
 """
 
 from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping
+from typing import Any, Callable, Dict, Mapping, Optional
 
 from .api import G1PModelWrapper, G1PResponse
+from .decision import ActionRequest, PolicyDecision
 from .loader import load_protocol
 
 Backend = Callable[..., str]
 
 DEFAULT_PROTOCOL: Dict[str, Any] = {
-    "protocol_name": "GodFirst LLM/ML Protocol",
-    "protocol_short_name": "G1P",
-    "version": "1.0.0",
-    "description": "Christ-anchored guardrail for any LLM or ML system.",
+    "protocol_name": "GodFirst Standard",
+    "protocol_short_name": "G1S",
+    "version": "0.1.0",
+    "description": "Christ-anchored, vendor-neutral guardrail for any LLM or ML system.",
     "safety": {
         "youth_shield": {"enabled": True, "min_age": 0, "default_mode": "strict"},
         "truth_guard": {
@@ -37,7 +36,9 @@ DEFAULT_PROTOCOL: Dict[str, Any] = {
     },
     "audit": {
         "enabled": True,
-        "log_prompts": True,
+        "log_prompts": False,
+        "log_responses": False,
+        "retention_days": 30,
         "storage": {"type": "file", "path": "logs/audit.jsonl"},
     },
     "filters": {
@@ -65,6 +66,10 @@ DEFAULT_PROTOCOL: Dict[str, Any] = {
             },
         ]
     },
+    "tools": {
+        "default_deny": True,
+        "allowed": {},
+    },
     "api": {
         "entrypoint": "g1p.Guardrail",
         "expected_backend_signature": "Callable[[Any], str]",
@@ -73,7 +78,6 @@ DEFAULT_PROTOCOL: Dict[str, Any] = {
 
 
 def text_of(prompt: Any) -> str:
-    """Flatten a string, chat-message list, or ML record into text to screen."""
     if prompt is None:
         return ""
     if isinstance(prompt, str):
@@ -103,10 +107,11 @@ class GuardDecision:
     text: str
     flags: list = field(default_factory=list)
     reason: str = ""
+    policy: Optional[PolicyDecision] = None
 
 
 class Guardrail:
-    """Screen prompts and model output for any backend."""
+    """G1S Policy Enforcement Point."""
 
     def __init__(self, protocol: Dict[str, Any]):
         self.protocol = protocol
@@ -117,6 +122,8 @@ class Guardrail:
         cls,
         extra_blocked: Mapping[str, list] | None = None,
         audit_path: str | None = None,
+        log_prompts: bool = False,
+        log_responses: bool = False,
     ) -> "Guardrail":
         protocol = copy.deepcopy(DEFAULT_PROTOCOL)
         if extra_blocked:
@@ -129,6 +136,8 @@ class Guardrail:
                     categories.append(name)
         if audit_path:
             protocol["audit"]["storage"]["path"] = audit_path
+        protocol["audit"]["log_prompts"] = log_prompts
+        protocol["audit"]["log_responses"] = log_responses
         return cls(protocol)
 
     @classmethod
@@ -136,19 +145,32 @@ class Guardrail:
         return cls(load_protocol(path))
 
     def check(self, prompt: Any, context: Dict[str, Any] | None = None) -> GuardDecision:
-        """Screen text without calling a model. Safe for ML labels and prompts."""
         context = dict(context or {})
         text = text_of(prompt)
         session = self._wrapper.governance_engine.evaluate_session(context)
         if session.action == "enforce_strict_safety":
             context["youth_mode"] = "strict"
         decision = self._wrapper.safety_engine.apply_all(text, context)
+        policy = self._wrapper._policy_decision_from_safety(
+            decision.allowed,
+            decision.reason,
+            list(decision.flags),
+            decision.transformed_text if not decision.allowed else text,
+        )
         return GuardDecision(
             allowed=decision.allowed,
             text=decision.transformed_text if not decision.allowed else text,
             flags=list(decision.flags),
             reason=decision.reason,
+            policy=policy,
         )
+
+    def authorize_action(
+        self,
+        action: ActionRequest,
+        context: Dict[str, Any] | None = None,
+    ) -> PolicyDecision:
+        return self._wrapper.authorize_action(action, context)
 
     def screen_fields(
         self,
@@ -156,7 +178,6 @@ class Guardrail:
         fields: list[str],
         context: Dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
-        """Screen named text fields on any ML prediction or brand payload."""
         screened = dict(record)
         flags: list[str] = []
         for name in fields:
@@ -169,6 +190,7 @@ class Guardrail:
                 flags.extend(decision.flags)
         if flags:
             screened["_g1p"] = {"allowed": False, "flags": flags}
+            screened["_g1s"] = {"allowed": False, "flags": flags}
         return screened
 
     def generate(
@@ -185,8 +207,6 @@ class Guardrail:
         return self._wrapper.generate(screened, context, backend=run)
 
     def wrap(self, backend: Backend) -> Callable[..., str]:
-        """Return a function with the same first argument and G1P in front of it."""
-
         def protected(prompt: Any, context: Dict[str, Any] | None = None, **kwargs: Any) -> str:
             def call(original: Any) -> str:
                 if kwargs:
