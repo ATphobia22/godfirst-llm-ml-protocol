@@ -71,9 +71,13 @@ class AuditLogger:
         payload["error"] = _redact_error(payload.get("error"))
         payload["retention_days"] = self.retention_days
         path = Path(self.path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        except OSError:
+            # Never fail a safety decision because audit I/O failed.
+            return
 
     def make_record(
         self,
@@ -128,16 +132,19 @@ class AuditLogger:
             return 0
         kept: List[str] = []
         removed = 0
-        with path.open("r", encoding="utf-8") as f:
-            for line in f:
-                try:
-                    obj = json.loads(line)
-                    if obj.get("user_id_hash") == user_id_hash:
-                        removed += 1
-                        continue
-                except Exception:
-                    pass
-                kept.append(line)
-        with path.open("w", encoding="utf-8") as f:
-            f.writelines(kept)
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        obj = json.loads(line)
+                        if obj.get("user_id_hash") == user_id_hash:
+                            removed += 1
+                            continue
+                    except Exception:
+                        pass
+                    kept.append(line)
+            with path.open("w", encoding="utf-8") as f:
+                f.writelines(kept)
+        except OSError:
+            return 0
         return removed
