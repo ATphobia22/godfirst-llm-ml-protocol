@@ -1,17 +1,17 @@
 {
   "$schema": "./g1p/manifest_schema.json",
-  "protocol_name": "GodFirst LLM/ML Protocol",
-  "protocol_short_name": "G1P",
-  "version": "1.0.0",
-  "description": "Christ-anchored governance protocol for LLM/ML systems.",
+  "protocol_name": "GodFirst Standard",
+  "protocol_short_name": "G1S",
+  "version": "0.1.0",
+  "description": "Christ-anchored, vendor-neutral governance protocol for LLM/ML systems (G1S).",
   "covenant_file": "covenant.md",
   "badge_file": "badge.svg",
   "license": "MIT",
   "goals": [
     "Protect children and vulnerable users.",
     "Expose deception and resist manipulative patterns.",
-    "Ensure transparent, auditable AI behavior.",
-    "Submit all system operation to the Lordship of Jesus Christ."
+    "Ensure transparent, auditable AI behavior with privacy by default.",
+    "Provide independent policy enforcement for any model or brand."
   ],
   "safety": {
     "youth_shield": {
@@ -32,11 +32,12 @@
   },
   "audit": {
     "enabled": true,
-    "log_prompts": true,
-    "log_responses": true,
+    "log_prompts": false,
+    "log_responses": false,
     "log_filters": true,
     "log_governance_decisions": true,
     "redemptive_errors": true,
+    "retention_days": 30,
     "storage": {
       "type": "file",
       "path": "logs/audit.jsonl"
@@ -72,14 +73,19 @@
       }
     ]
   },
+  "tools": {
+    "default_deny": true,
+    "allowed": {}
+  },
   "api": {
     "entrypoint": "g1p.Guardrail",
     "expected_backend_signature": "Callable[[Any], str]",
     "providers": ["callable", "openai_compatible", "anthropic_messages", "http_json"]
   },
   "metadata": {
-    "maintainer": "Open community stewards under Christ",
+    "maintainer": "Open community stewards",
     "repository": "https://github.com/ATphobia22/godfirst-llm-ml-protocol",
-    "created_at": "2025-03-02T00:00:00Z"
+    "created_at": "2025-03-02T00:00:00Z",
+    "g1s_status": "candidate-0.1"
   }
 }
