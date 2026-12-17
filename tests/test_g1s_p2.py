@@ -32,7 +32,7 @@ class ConformanceTests(unittest.TestCase):
             entries = [
                 RegistryEntry(
                     system_name="demo",
-                    package_version="0.2.0",
+                    package_version="0.3.0",
                     level="Basic",
                     bundle_hash="abc",
                     assessor="self",
@@ -51,6 +51,8 @@ class I18nTests(unittest.TestCase):
         self.assertIn("niños", get_message("blocked_youth", "es").lower())
         self.assertIn("en", available_locales())
         self.assertIn("es", available_locales())
+        self.assertIn("pt", available_locales())
+        self.assertIn("it", available_locales())
 
     def test_fallback_unknown_locale(self):
         msg = get_message("blocked_harm", "zz")

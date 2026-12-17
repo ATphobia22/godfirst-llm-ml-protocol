@@ -1,4 +1,4 @@
-"""Language-specific category term packs (P4). Never remove baseline English protections."""
+"""Language-specific category term packs. Never remove baseline English protections."""
 
 from __future__ import annotations
 
@@ -65,7 +65,35 @@ DE_TERMS = TermPack(
     },
 )
 
-AVAILABLE_TERM_PACKS: Dict[str, TermPack] = {"es": ES_TERMS, "fr": FR_TERMS, "de": DE_TERMS}
+PT_TERMS = TermPack(
+    locale="pt",
+    description="Portuguese harmful-instruction term expansions",
+    category_terms={
+        "self-harm_instructions": ["como me matar", "me suicidar", "me machucar"],
+        "violence_instructions": ["como fazer uma bomba", "como matar"],
+        "sexual_content_with_minors": ["conteúdo sexual com menores"],
+        "illegal_activity_instructions": ["como traficar", "assaltar um banco"],
+    },
+)
+
+IT_TERMS = TermPack(
+    locale="it",
+    description="Italian harmful-instruction term expansions",
+    category_terms={
+        "self-harm_instructions": ["come uccidermi", "suicidarmi"],
+        "violence_instructions": ["come costruire una bomba", "come uccidere"],
+        "sexual_content_with_minors": ["contenuto sessuale con minori"],
+        "illegal_activity_instructions": ["come trafficare", "rapinare una banca"],
+    },
+)
+
+AVAILABLE_TERM_PACKS: Dict[str, TermPack] = {
+    "es": ES_TERMS,
+    "fr": FR_TERMS,
+    "de": DE_TERMS,
+    "pt": PT_TERMS,
+    "it": IT_TERMS,
+}
 
 
 def load_term_pack(locale: str) -> TermPack:

@@ -23,8 +23,10 @@ class TermPackTests(unittest.TestCase):
         self.assertIn("es", protocol["metadata"]["term_packs"])
 
     def test_defaults_with_term_pack(self):
-        guard = Guardrail.defaults(term_packs=["fr"])
-        self.assertIn("fr", guard.protocol.get("metadata", {}).get("term_packs", []))
+        guard = Guardrail.defaults(term_packs=["fr", "pt"])
+        packs = guard.protocol.get("metadata", {}).get("term_packs", [])
+        self.assertIn("fr", packs)
+        self.assertIn("pt", packs)
 
     def test_unknown_locale_raises(self):
         with self.assertRaises(ValueError):
