@@ -4,11 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "godfirst-g1p"
-version = "1.1.0"
-description = "GodFirst Protocol guardrail for any LLM, ML model, or brand."
+version = "0.1.0"
+description = "GodFirst Standard (G1S) / G1P guardrail for any LLM, ML model, or brand."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+authors = [{ name = "Anthony J. Tucker" }]
+keywords = ["ai", "llm", "guardrail", "safety", "g1s", "g1p", "godfirst"]
+
+[project.urls]
+Homepage = "https://github.com/ATphobia22/godfirst-llm-ml-protocol"
+Repository = "https://github.com/ATphobia22/godfirst-llm-ml-protocol"
 
 [tool.setuptools.packages.find]
 where = ["g1p/package"]
