@@ -28,6 +28,18 @@ jobs:
       - name: G1S decision tests
         run: |
           PYTHONPATH=g1p/package python -m unittest tests.test_g1s_decision -v
+      - name: G1S P1 tests
+        run: |
+          PYTHONPATH=g1p/package python -m unittest tests.test_g1s_p1 -v
+      - name: Evaluation harness
+        run: |
+          PYTHONPATH=g1p/package python -m g1p.evaluation --report reports/g1s-eval.json
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g1s-eval-py${{ matrix.python-version }}
+          path: reports/g1s-eval.json
 
   lint-syntax:
     runs-on: ubuntu-latest

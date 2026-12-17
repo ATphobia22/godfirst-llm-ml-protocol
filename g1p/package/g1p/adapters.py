@@ -1,10 +1,5 @@
 """
-Backends for any model brand.
-
-The guardrail never imports a vendor SDK. OpenAI-compatible hosts
-(OpenAI, Azure, Groq, Together, Fireworks, OpenRouter, Ollama, vLLM,
-LM Studio, xAI, DeepSeek, Mistral, and others) share one adapter.
-Anything else is a Python callable or `http_json`.
+Backends for any model brand with capability declarations (G1S-012).
 """
 
 from __future__ import annotations
@@ -13,6 +8,13 @@ import json
 import os
 import urllib.request
 from typing import Any, Callable, Mapping
+
+from .capabilities import (
+    AdapterCapabilities,
+    capabilities_for_anthropic,
+    capabilities_for_http_json,
+    capabilities_for_openai_compatible,
+)
 
 OPENAI_COMPATIBLE_BASE_URLS = {
     "openai": "https://api.openai.com/v1",
@@ -50,16 +52,10 @@ def openai_compatible(
     timeout: int = 60,
     transport: Callable[[Mapping[str, Any]], str] | None = None,
 ) -> Callable[[str], str]:
-    """Chat-completions client. `model` is whatever that host calls the model."""
     root = (base_url or os.getenv("OPENAI_BASE_URL") or OPENAI_COMPATIBLE_BASE_URLS["openai"]).rstrip("/")
 
     def backend(prompt: str) -> str:
-        payload = {
-            "model": model,
-            "base_url": root,
-            "prompt": prompt,
-            "api_key_env": api_key_env,
-        }
+        payload = {"model": model, "base_url": root, "prompt": prompt, "api_key_env": api_key_env}
         if transport is not None:
             return transport(payload)
         key = api_key if api_key is not None else os.getenv(api_key_env, "")
@@ -71,6 +67,7 @@ def openai_compatible(
         )
         return data["choices"][0]["message"].get("content") or ""
 
+    backend.g1s_capabilities = capabilities_for_openai_compatible(model)  # type: ignore[attr-defined]
     return backend
 
 
@@ -98,6 +95,7 @@ def anthropic_messages(
         )
         return data["content"][0]["text"]
 
+    backend.g1s_capabilities = capabilities_for_anthropic(model)  # type: ignore[attr-defined]
     return backend
 
 
@@ -109,9 +107,8 @@ def http_json(
     headers: Mapping[str, str] | None = None,
     timeout: int = 60,
     transport: Callable[[str, Mapping[str, Any], Mapping[str, str]], Any] | None = None,
+    capabilities: AdapterCapabilities | None = None,
 ) -> Callable[[str], str]:
-    """Any brand whose API is not OpenAI-compatible or Anthropic Messages."""
-
     def backend(prompt: str) -> str:
         body = build_body(prompt)
         sent_headers = dict(headers or {})
@@ -121,6 +118,7 @@ def http_json(
             payload = _post_json(url, body, sent_headers, timeout)
         return read_text(payload)
 
+    backend.g1s_capabilities = capabilities or capabilities_for_http_json(url)  # type: ignore[attr-defined]
     return backend
 
 
@@ -132,7 +130,6 @@ def build_backend(
     api_key: str | None = None,
     transport: Callable[..., str] | None = None,
 ) -> Callable[[str], str]:
-    """Pick an adapter. Unknown brands must pass `base_url` or their own callable."""
     name = (provider or "").strip().lower()
     if name in ("anthropic", "claude") or (name == "" and isinstance(model, str) and model.startswith("claude-")):
         if not model:
