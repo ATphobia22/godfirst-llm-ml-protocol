@@ -25,21 +25,23 @@ jobs:
       - name: Unit tests
         run: |
           PYTHONPATH=g1p/package python -m unittest discover -s tests -v
-      - name: G1S decision tests
+      - name: G1S suites
         run: |
-          PYTHONPATH=g1p/package python -m unittest tests.test_g1s_decision -v
-      - name: G1S P1 tests
-        run: |
-          PYTHONPATH=g1p/package python -m unittest tests.test_g1s_p1 -v
+          PYTHONPATH=g1p/package python -m unittest tests.test_g1s_decision tests.test_g1s_p1 tests.test_g1s_p2 -v
       - name: Evaluation harness
         run: |
           PYTHONPATH=g1p/package python -m g1p.evaluation --report reports/g1s-eval.json
-      - name: Upload eval report
+      - name: Conformance evidence bundle
+        run: |
+          PYTHONPATH=g1p/package python -m g1p.conformance.cli --out reports/g1s-evidence-bundle.json --registry conformance/registry.json
+      - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: g1s-eval-py${{ matrix.python-version }}
-          path: reports/g1s-eval.json
+          name: g1s-reports-py${{ matrix.python-version }}
+          path: |
+            reports/
+            conformance/registry.json
 
   lint-syntax:
     runs-on: ubuntu-latest
