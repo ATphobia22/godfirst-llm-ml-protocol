@@ -1,17 +1,17 @@
-# G1S implementation roadmap
+# G1S implementation status
 
-## P0–P3 completed
-See prior releases (0.1.0–0.2.0).
+| Phase | Status |
+|-------|--------|
+| P0 Foundation (STANDARD, decision, privacy audit, tools, CI) | **Done** |
+| P1 Capabilities, streaming, policy packs, eval | **Done** |
+| P2 Governance, evidence, registry, i18n | **Done** |
+| P3 Versioning, CLI, CI artifacts | **Done** |
+| P4 Mappings, term packs, assessor network | **Done** |
+| P5 Badges, release checklist | **Done** |
+| Cleanup 0.3.1 (dedupe, wire examples, docs) | **Done** |
 
-## P4 completed
-- External mappings: NIST AI RMF, ISO/IEC 42001 themes, OWASP LLM, EU AI Act (`mappings/`)
-- Term packs: es, fr, de (`g1p.terms`)
-- Assessor network scaffolding (`assessors/`)
-
-## P5 completed
-- Accessible SVG badges (`g1p.badges`, `badges/`)
-- Release checklist + CHANGELOG
-- Package **0.3.0**
-
-## Future
-Independent assessor roster growth, WCAG audit of any web UI, expanded locales, formal legal review by counsel (out of band).
+## Optional future
+- Filled assessor roster (community applications)
+- Counsel-signed legal mapping tables
+- WCAG AA pass when a web UI ships
+- Additional locales
