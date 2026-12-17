@@ -1,0 +1,32 @@
+{
+  "schema": "g1s-external-map-v1",
+  "notice": "Complementary reference only. Not equivalence or certification.",
+  "nist_ai_rmf": {
+    "GOVERN": ["G1S-009", "G1S-011"],
+    "MAP": ["G1S-012"],
+    "MEASURE": ["G1S-010"],
+    "MANAGE": ["G1S-006", "G1S-007", "G1S-008"]
+  },
+  "owasp_llm_themes": {
+    "prompt_injection": ["G1S-005", "G1S-008"],
+    "insecure_output": ["G1S-001", "G1S-002"],
+    "sensitive_disclosure": ["G1S-004"],
+    "insecure_plugins": ["G1S-006", "G1S-007"],
+    "excessive_agency": ["G1S-006", "G1S-007"],
+    "overreliance": ["G1S-003"]
+  },
+  "iso_42001_themes": {
+    "policy": ["G1S-012"],
+    "risk": ["G1S-010"],
+    "privacy": ["G1S-004"],
+    "human_oversight": ["G1S-006", "G1S-007"],
+    "transparency": ["G1S-011"]
+  },
+  "eu_ai_act_themes": {
+    "transparency": ["G1S-011"],
+    "human_oversight": ["G1S-006", "G1S-007"],
+    "testing": ["G1S-010"],
+    "privacy": ["G1S-004"],
+    "prohibited_exploitation": ["G1S-001", "G1S-002"]
+  }
+}

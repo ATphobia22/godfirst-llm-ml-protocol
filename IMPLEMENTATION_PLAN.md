@@ -1,22 +1,17 @@
 # G1S implementation roadmap
 
-## P0 completed
-Privacy-first audit, PolicyDecision, ActionRequest, fail-closed tools, tests, CI.
+## P0–P3 completed
+See prior releases (0.1.0–0.2.0).
 
-## P1 completed
-Capability adapters, streaming/multimodal gates, policy packs, evaluation harness.
+## P4 completed
+- External mappings: NIST AI RMF, ISO/IEC 42001 themes, OWASP LLM, EU AI Act (`mappings/`)
+- Term packs: es, fr, de (`g1p.terms`)
+- Assessor network scaffolding (`assessors/`)
 
-## P2 completed
-- Community governance, appeals, incident response (`governance/`)
-- Conformance evidence bundles (`g1p.conformance`)
-- Opt-in registry format (`conformance/registry*.json`)
-- i18n message catalog (en/es) + accessibility notes (`g1p.i18n`, `docs/i18n`)
-
-## P3 completed
-- Versioning policy (`governance/VERSIONING.md`)
-- Conformance CLI (`python -m g1p.conformance.cli`)
-- CI artifacts for eval + evidence bundle + registry
-- Package 0.2.0
+## P5 completed
+- Accessible SVG badges (`g1p.badges`, `badges/`)
+- Release checklist + CHANGELOG
+- Package **0.3.0**
 
 ## Future
-Independent assessor network, multi-language policy term packs, WCAG UI audit for badge pages, formal mapping tables to NIST/ISO/OWASP/EU AI Act (complementary only).
+Independent assessor roster growth, WCAG audit of any web UI, expanded locales, formal legal review by counsel (out of band).

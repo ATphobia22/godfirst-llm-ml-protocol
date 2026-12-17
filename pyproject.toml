@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "godfirst-g1p"
-version = "0.2.0"
+version = "0.3.0"
 description = "GodFirst Standard (G1S) / G1P guardrail for any LLM, ML model, or brand."
 readme = "README.md"
 requires-python = ">=3.10"
