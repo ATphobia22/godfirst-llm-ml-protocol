@@ -27,7 +27,7 @@ jobs:
           PYTHONPATH=g1p/package python -m unittest discover -s tests -v
       - name: G1S suites
         run: |
-          PYTHONPATH=g1p/package python -m unittest tests.test_g1s_decision tests.test_g1s_p1 tests.test_g1s_p2 -v
+          PYTHONPATH=g1p/package python -m unittest tests.test_g1s_decision tests.test_g1s_p1 tests.test_g1s_p2 tests.test_g1s_p4 -v
       - name: Evaluation harness
         run: |
           PYTHONPATH=g1p/package python -m g1p.evaluation --report reports/g1s-eval.json

@@ -4,6 +4,7 @@ GodFirst LLM/ML Protocol (G1P) / GodFirst Standard (G1S)
 
 from .adapters import anthropic_messages, build_backend, http_json, openai_compatible
 from .api import G1PModelWrapper, G1PResponse
+from .badges import badge_svg, write_badge
 from .capabilities import (
     AdapterCapabilities,
     Capability,
@@ -22,9 +23,11 @@ from .i18n import available_locales, get_message
 from .loader import load_protocol
 from .policy import AVAILABLE_PACKS, PolicyPack, load_pack, merge_packs
 from .streaming import MultimodalGate, MultimodalPart, StreamChunk, StreamGate, StreamResult
+from .terms import AVAILABLE_TERM_PACKS, TermPack, load_term_pack, merge_term_packs
 
 __all__ = [
     "AVAILABLE_PACKS",
+    "AVAILABLE_TERM_PACKS",
     "ActionRequest",
     "AdapterCapabilities",
     "Capability",
@@ -45,8 +48,10 @@ __all__ = [
     "StreamChunk",
     "StreamGate",
     "StreamResult",
+    "TermPack",
     "anthropic_messages",
     "available_locales",
+    "badge_svg",
     "build_backend",
     "build_bundle",
     "capabilities_for_anthropic",
@@ -58,12 +63,15 @@ __all__ = [
     "load_pack",
     "load_protocol",
     "load_registry",
+    "load_term_pack",
     "merge_packs",
+    "merge_term_packs",
     "openai_compatible",
     "run_suite",
     "save_registry",
     "text_of",
+    "write_badge",
     "write_bundle",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="28" role="img" aria-label="G1S Candidate 0.1">
+  <title>G1S Candidate 0.1</title>
+  <desc>Informational GodFirst Standard badge for level Candidate, standard version 0.1. Not an ISO certification or legal seal.</desc>
+  <rect width="200" height="28" rx="4" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
+  <text x="10" y="18" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#475569">
+    G1S · Candidate · 0.1
+  </text>
+</svg>

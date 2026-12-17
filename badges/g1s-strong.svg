@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="28" role="img" aria-label="G1S Strong 0.1">
+  <title>G1S Strong 0.1</title>
+  <desc>Informational GodFirst Standard badge for level Strong, standard version 0.1. Not an ISO certification or legal seal.</desc>
+  <rect width="200" height="28" rx="4" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="10" y="18" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#1d4ed8">
+    G1S · Strong · 0.1
+  </text>
+</svg>
