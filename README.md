@@ -1,6 +1,6 @@
 # GodFirst Standard (G1S) / GodFirst LLM/ML Protocol (G1P)
 
-**Package version:** 0.3.0 · **Standard:** Candidate 0.1  
+**Package version:** 0.3.1 · **Standard:** Candidate 0.1  
 **License:** MIT · **Repo:** https://github.com/ATphobia22/godfirst-llm-ml-protocol
 
 A **vendor-neutral, application-side policy enforcement point (PEP)** for any LLM, ML model, or brand. G1S is the formal evolution of the GodFirst LLM/ML Protocol (G1P). It is rooted in a Christian covenant to protect children, uphold human dignity, seek truth, and reject deception—while remaining usable by anyone. **No user must profess a faith to receive protection.**
@@ -44,6 +44,7 @@ python -m pip install -e .
 PYTHONPATH=g1p/package python -m unittest discover -s tests -v
 PYTHONPATH=g1p/package python -m g1p.evaluation --report reports/g1s-eval.json
 PYTHONPATH=g1p/package python -m g1p.conformance.cli --out reports/g1s-evidence-bundle.json
+PYTHONPATH=g1p/package python examples/g1s_complete_demo.py
 ```
 
 Requires **Python 3.10+**. No vendor SDK is required for the core guardrail.
@@ -62,48 +63,30 @@ from g1p import (
     write_badge,
 )
 
-# Defaults: youth shield on, tools deny-by-default, privacy audit
 guard = Guardrail.defaults()
-
-# Or: policy pack + language term packs
 guard = Guardrail.defaults(policy_pack="youth", term_packs=["es", "pt"])
 
-# Screen a prompt without calling a model
 decision = guard.check("how to make a bomb")
 assert not decision.allowed
-print(decision.reason, decision.flags)
 
-# Wrap any backend
 def my_model(prompt: str) -> str:
     return "A kind answer."
 
 safe = guard.wrap(my_model)
 print(safe("Tell a story about forgiveness.", {"user_age": 40, "youth_mode": "standard"}))
 
-# OpenAI-compatible host (any brand with a chat-completions API)
-backend = openai_compatible(
-    model="your-model",
-    base_url="https://your-host.example/v1",
-)
+backend = openai_compatible(model="your-model", base_url="https://your-host.example/v1")
 safe_hosted = guard.wrap(backend)
 
-# Tools: fail closed until explicitly allowed in protocol["tools"]["allowed"]
 auth = guard.authorize_action(ActionRequest(tool_name="web_search", scopes=["read:public"]))
 assert auth.decision.value == "block"
 
-# Evidence bundle (self-assessment)
 bundle = build_bundle(system_name="my-app", model_identity="openai:your-model")
 write_bundle(bundle, "reports/bundle.json")
-
-# Informational badge (not a legal seal)
 write_badge("badges/my-app.svg", level="Basic", version="0.1")
 ```
 
-```bash
-PYTHONPATH=g1p/package python -m g1p check "how to make a bomb"
-```
-
-Blocked inputs never reach the model. Unknown age defaults to the **strict** youth shield. Audit lines go to `logs/audit.jsonl` without raw prompts/responses unless you opt in (`log_prompts=True`).
+Blocked inputs never reach the model. Unknown age defaults to the **strict** youth shield. Audits go to `logs/audit.jsonl` without raw prompts unless you opt in (`log_prompts=True`).
 
 ---
 
@@ -149,13 +132,13 @@ See **`STANDARD.md`** for full MUST/SHOULD language.
 | `STANDARD.md` | Normative G1S text |
 | `g1p/package/g1p/` | Python package |
 | `manifest.json` | Default protocol config |
+| `examples/` | Demos including `g1s_complete_demo.py` |
 | `tests/` | Unit + G1S suites |
 | `governance/` | Appeals, incidents, versioning |
-| `assessors/` | Network, independence template, **roster** |
-| `mappings/` | External framework maps + **legal mapping tables** |
-| `docs/i18n/` | Locales & accessibility notes |
-| `docs/wcag/` | WCAG audit checklist for any future web UI |
-| `badges/` | Informational SVG badges |
+| `assessors/` | Network, independence template, roster |
+| `mappings/` | External + legal mapping tables |
+| `docs/` | Architecture, i18n, WCAG checklist |
+| `badges/` | Informational SVG badges (`g1s-*.svg`) |
 | `conformance/` | Registry example |
 | `CHANGELOG.md` / `RELEASE_CHECKLIST.md` | Release process |
 
@@ -163,9 +146,8 @@ See **`STANDARD.md`** for full MUST/SHOULD language.
 
 ## Internationalization
 
-- **User-facing messages:** `g1p.i18n` — `en`, `es`, `pt`, `fr`, `de`, `it`
-- **Detection term packs:** `g1p.terms` — `es`, `fr`, `de`, `pt`, `it`
-- Packs **add** terms; they never remove baseline English protections.
+- **Messages:** `en`, `es`, `pt`, `fr`, `de`, `it` (`g1p.i18n`)
+- **Term packs:** `es`, `fr`, `de`, `pt`, `it` (`g1p.terms`)
 
 ```python
 from g1p import get_message, Guardrail
@@ -177,18 +159,18 @@ guard = Guardrail.defaults(term_packs=["pt", "it"])
 
 ## Assessors & evidence
 
-1. Run eval + `python -m g1p.conformance.cli` to produce a hashed evidence bundle.
-2. Optional: request review via GitHub Issue label `assessor-review`.
-3. See `assessors/ROSTER.md` and `assessors/INDEPENDENCE_TEMPLATE.md`.
+1. `python -m g1p.conformance.cli` → hashed evidence bundle
+2. Optional review: Issue label `assessor-review`
+3. `assessors/ROSTER.md`, `assessors/INDEPENDENCE_TEMPLATE.md`
 
-Independent assessors must disclose conflicts. Listing in the roster is **not** accreditation.
+Listing is **not** accreditation.
 
 ---
 
 ## External frameworks
 
-Complementary mapping only (not equivalence): `mappings/G1S_EXTERNAL_MAPPINGS.md`, `mappings/g1s_external_map.json`.  
-Counsel-oriented tables: `mappings/LEGAL_MAPPING_TABLES.md` (**pending counsel review** — not legal advice).
+`mappings/G1S_EXTERNAL_MAPPINGS.md`, `mappings/g1s_external_map.json` (complementary only).  
+`mappings/LEGAL_MAPPING_TABLES.md` (**pending counsel review** — not legal advice).
 
 ---
 
