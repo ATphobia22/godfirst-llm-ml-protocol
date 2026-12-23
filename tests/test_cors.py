@@ -61,7 +61,7 @@ class TestCorsPolicy(unittest.TestCase):
             self.assertEqual(response.status, 204)
             self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), "https://console.example.org")
             self.assertIn("POST", response.headers.get("Access-Control-Allow-Methods", ""))
-            self.assertIn("content-type", response.headers.get("Access-Control-Allow-Headers", ""))
+            self.assertIn("content-type", response.headers.get("Access-Control-Allow-Headers", "").lower())
 
     def test_preflight_rejects_unconfigured_origin(self) -> None:
         request = urllib.request.Request(
