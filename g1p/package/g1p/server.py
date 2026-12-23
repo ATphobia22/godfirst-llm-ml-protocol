@@ -25,7 +25,14 @@ from .version import __version__
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 
 
-def create_handler(guard: Guardrail, audit_token: str | None = None):
+def create_handler(
+    guard: Guardrail,
+    audit_token: str | None = None,
+    cors_origins: list[str] | None = None,
+):
+    configured_origins = cors_origins if cors_origins is not None else os.getenv("G1P_CORS_ORIGINS", "").split(",")
+    allowed_origins = {origin.strip().rstrip("/") for origin in configured_origins if origin.strip() and origin.strip() != "*"}
+
     class G1PRequestHandler(BaseHTTPRequestHandler):
         server_version = f"G1P/{__version__}"
 
@@ -44,6 +51,10 @@ def create_handler(guard: Guardrail, audit_token: str | None = None):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
+            origin = self.headers.get("Origin", "").rstrip("/")
+            if origin in allowed_origins:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -79,6 +90,32 @@ def create_handler(guard: Guardrail, audit_token: str | None = None):
                 self._send_json(403, {"error": "invalid_bearer_token"})
                 return False
             return True
+
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            origin = self.headers.get("Origin", "").rstrip("/")
+            if not origin or origin not in allowed_origins:
+                self._send_json(403, {"error": "cors_origin_not_allowed"})
+                return
+            requested_method = self.headers.get("Access-Control-Request-Method", "").upper()
+            if requested_method not in {"GET", "POST"}:
+                self._send_json(405, {"error": "cors_method_not_allowed"})
+                return
+            requested_headers = {
+                header.strip().lower()
+                for header in self.headers.get("Access-Control-Request-Headers", "").split(",")
+                if header.strip()
+            }
+            if not requested_headers.issubset({"authorization", "content-type"}):
+                self._send_json(403, {"error": "cors_headers_not_allowed"})
+                return
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
