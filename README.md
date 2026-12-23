@@ -40,6 +40,10 @@ G1P_AUDIT_API_TOKEN="change-me-to-a-strong-random-token" make serve
    git push origin main --tags
    ```
 
+## Production deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the API/console integration contract, exact-origin CORS configuration, container build commands, and release gates.
+
 ## License
 
 MIT License — freely given to all people, all nations, and all developers.
