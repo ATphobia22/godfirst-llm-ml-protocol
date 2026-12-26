@@ -406,6 +406,9 @@ def create_handler(
                 self._send_json(200, result.to_dict())
                 return
             if path == "/g1p/faith-neutrality/provider-profile":
+                if body.get("requested_restriction") and body.get("restriction_basis_verified") is True:
+                    if not self._require_configured_token("G1P_RESTRICTION_REVIEW_API_TOKEN"):
+                        return
                 try:
                     profile = ProviderProfile(
                         provider_id=str(body.get("provider_id", "")),
@@ -415,6 +418,7 @@ def create_handler(
                         requested_restriction=body.get("requested_restriction"),
                         restriction_basis=body.get("restriction_basis"),
                         restriction_basis_verified=body.get("restriction_basis_verified") is True,
+                        restriction_reviewer_id=body.get("restriction_reviewer_id"),
                     )
                     result = guard.validate_provider_profile(profile)
                 except (TypeError, ValueError) as exc:
