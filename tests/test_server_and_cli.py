@@ -140,6 +140,27 @@ class TestServerAndCLI(unittest.TestCase):
         _, summary, _ = self._req("GET", "/g1p/faith-neutrality/outcomes?program_id=program-1")
         self.assertEqual(summary["metrics"][0]["average"], 4.0)
 
+    def test_expression_restriction_approval_requires_authorized_reviewer(self) -> None:
+        payload = {
+            "provider_id": "faith-provider",
+            "display_name": "Community Fellowship",
+            "mission": "Provider-authored mission",
+            "expression": ["scripture statement"],
+            "requested_restriction": "remove all religious expression",
+            "restriction_basis": "documented award term",
+            "restriction_basis_verified": True,
+            "restriction_reviewer_id": "reviewer-verified-1",
+        }
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            self._req("POST", "/g1p/faith-neutrality/provider-profile", payload)
+        self.assertEqual(denied.exception.code, 403)
+        with patch.dict(os.environ, {"G1P_RESTRICTION_REVIEW_API_TOKEN": "restriction-review-token"}):
+            _, approved, _ = self._req(
+                "POST", "/g1p/faith-neutrality/provider-profile", payload,
+                headers={"Authorization": "Bearer restriction-review-token"},
+            )
+        self.assertEqual(approved["action"], "allow")
+
     def test_provider_eligibility_endpoint_uses_published_objective_criteria(self) -> None:
         criteria = ["program_eligibility", "required_credentials"]
         _, result, _ = self._req(
