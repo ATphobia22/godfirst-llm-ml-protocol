@@ -102,6 +102,7 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         accepted = self.engine.evaluate_service(ServiceRequest(
             beneficiary_id="b1", service_id="housing-navigation", eligible=True,
             devotional_content_id="prayer", devotional_opt_in=True,
+            devotional_content_labeled=True, devotional_consent_ref="consent:accepted-001",
         ))
         declined = self.engine.evaluate_service(ServiceRequest(
             beneficiary_id="b2", service_id="housing-navigation", eligible=True,
@@ -115,6 +116,16 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         self.assertEqual(declined.to_policy_decision(channel="devotional").action, "block")
         with self.assertRaises(ValueError):
             declined.to_policy_decision(channel="unknown")
+
+    def test_affirmative_opt_in_without_label_and_consent_receipt_is_not_sufficient(self) -> None:
+        decision = self.engine.evaluate_service(ServiceRequest(
+            beneficiary_id="b1", service_id="core", eligible=True,
+            devotional_content_id="prayer", devotional_opt_in=True,
+            devotional_content_labeled=False, devotional_consent_ref=None,
+        ))
+        self.assertEqual(decision.baseline_access, "allow")
+        self.assertFalse(decision.devotional_access)
+        self.assertEqual(decision.to_policy_decision(channel="devotional").action, "block")
 
     def test_unconsented_or_unlabelled_devotional_content_is_blocked(self) -> None:
         decision = self.engine.evaluate_service(ServiceRequest(
@@ -141,6 +152,11 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
             NoticeDelivery(required_notice_version="part38-v1", delivered=False),
         )
         self.assertEqual(out_of_scope.action, "allow")
+        unresolved_direct_scope = self.engine.evaluate_notice(
+            FundingContext(direct_doj_assistance=True, part38_applicable=False),
+            NoticeDelivery(required_notice_version="part38-v1", delivered=False),
+        )
+        self.assertEqual(unresolved_direct_scope.action, "review")
 
     def test_direct_funding_requires_voluntary_separate_religious_activity(self) -> None:
         funding = FundingContext(direct_doj_assistance=True, part38_applicable=True)
@@ -160,6 +176,11 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
             funding, DevotionalActivity(True, False, True, True)
         )
         self.assertEqual(separate.action, "allow")
+        unresolved_scope = self.engine.evaluate_devotional_activity(
+            FundingContext(direct_doj_assistance=True, part38_applicable=False),
+            DevotionalActivity(True, False, True, True),
+        )
+        self.assertEqual(unresolved_scope.action, "review")
 
     def test_notice_requires_exact_approved_version_and_delivery_evidence(self) -> None:
         funding = FundingContext(direct_doj_assistance=True, part38_applicable=True)
