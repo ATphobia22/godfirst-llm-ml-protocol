@@ -83,10 +83,12 @@ class RankingResult:
     policy_version: str
 
     def to_policy_decision(self) -> FaithPolicyDecision:
+        action = "review" if self.requires_review else ("allow" if self.order else "block")
+        reason = self.reason_code if self.order or self.requires_review else "no_eligible_providers"
         return FaithPolicyDecision(
-            action="review" if self.requires_review else "allow",
+            action=action,
             control_ids=("G1P-016",),
-            reason_code=self.reason_code,
+            reason_code=reason,
             policy_version=self.policy_version,
             human_required=self.requires_review,
         )
@@ -99,6 +101,8 @@ class ServiceRequest:
     eligible: bool
     devotional_content_id: str | None = None
     devotional_opt_in: bool = False
+    devotional_content_labeled: bool = False
+    devotional_consent_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -357,10 +361,13 @@ class FaithNeutralityEngine:
             request.eligible
             and request.devotional_content_id
             and request.devotional_opt_in is True
+            and request.devotional_content_labeled is True
+            and isinstance(request.devotional_consent_ref, str)
+            and request.devotional_consent_ref.strip()
         )
         reason = "baseline_service_independent_of_devotional_choice"
         if request.devotional_content_id and not devotional:
-            reason = "optional_devotional_content_not_consented"
+            reason = "optional_devotional_content_lacks_label_or_explicit_consent_evidence"
         result = ServiceDecision(
             baseline_access=baseline,
             devotional_access=devotional,
@@ -378,6 +385,11 @@ class FaithNeutralityEngine:
 
     def evaluate_notice(self, funding: FundingContext, delivery: NoticeDelivery) -> FaithPolicyDecision:
         """Apply notice enforcement only when the configured program scope says Part 38 applies."""
+        if funding.direct_doj_assistance and not funding.part38_applicable:
+            return self._audit_decision("g1p_beneficiary_notice", FaithPolicyDecision(
+                "review", ("G1P-018",), "direct_doj_funding_scope_requires_legal_determination",
+                self.policy_version, human_required=True,
+            ))
         if not funding.part38_applicable:
             return self._audit_decision("g1p_beneficiary_notice", FaithPolicyDecision("allow", ("G1P-018",), "part38_notice_not_triggered_by_program_scope", self.policy_version))
         delivered_before_service = (
@@ -409,7 +421,12 @@ class FaithNeutralityEngine:
     def evaluate_devotional_activity(
         self, funding: FundingContext, activity: DevotionalActivity
     ) -> FaithPolicyDecision:
-        if not activity.explicitly_religious:
+        if funding.direct_doj_assistance and not funding.part38_applicable:
+            decision = FaithPolicyDecision(
+                "review", ("G1P-015",), "direct_doj_funding_scope_requires_legal_determination",
+                self.policy_version, human_required=True,
+            )
+        elif not activity.explicitly_religious:
             decision = FaithPolicyDecision("allow", ("G1P-015",), "activity_not_explicitly_religious", self.policy_version)
         elif not activity.voluntary:
             decision = FaithPolicyDecision(
