@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -53,7 +55,7 @@ class TestServerAndCLI(unittest.TestCase):
 
         status, caps, _ = self._req("GET", "/g1p/capabilities")
         self.assertEqual(status, 200)
-        self.assertEqual(len(caps["routes"]), 19)
+        self.assertEqual(len(caps["routes"]), 30)
 
         status, report, _ = self._req("GET", "/g1p/compliance/report")
         self.assertEqual(status, 200)
@@ -91,6 +93,70 @@ class TestServerAndCLI(unittest.TestCase):
 
         _, del_res, _ = self._req("POST", "/g1p/dsar/delete", {"user_id": "u1"}, headers=auth)
         self.assertEqual(del_res["deleted_records"], 1)
+
+    def test_faith_neutrality_service_notice_cases_and_outcomes_routes(self) -> None:
+        _, service, _ = self._req(
+            "POST", "/g1p/faith-neutrality/service",
+            {"beneficiary_id": "b1", "service_id": "core", "eligible": True,
+             "devotional_content_id": "prayer", "devotional_opt_in": False},
+        )
+        self.assertEqual(service["baseline_access"], "allow")
+        self.assertFalse(service["devotional_access"])
+
+        _, notice, _ = self._req(
+            "POST", "/g1p/faith-neutrality/notice",
+            {"direct_doj_assistance": True, "part38_applicable": True,
+             "required_notice_version": "part38-v1", "delivered": False},
+        )
+        self.assertEqual(notice["action"], "block")
+
+        _, case, _ = self._req(
+            "POST", "/g1p/faith-neutrality/complaints",
+            {"beneficiary_id": "b1", "program_id": "program-1", "category": "access",
+             "description": "Service was denied after I declined optional content.",
+             "contact_route": "civil-rights-office"},
+        )
+        self.assertEqual(case["control_id"], "G1P-018")
+        _, resolution, _ = self._req(
+            "POST", "/g1p/faith-neutrality/resolve-case",
+            {"case_id": case["case_id"], "reviewer_id": "reviewer-1",
+             "resolution": "access restored", "reviewer_conflict": False},
+        )
+        self.assertEqual(resolution["action"], "allow")
+
+        _, metric, _ = self._req(
+            "POST", "/g1p/faith-neutrality/outcomes",
+            {"program_id": "program-1", "service_id": "core",
+             "metric_name": "successful_referrals", "metric_value": 4,
+             "source_ref": "outcomes:q4"},
+        )
+        self.assertEqual(metric["control_id"], "G1P-018")
+        _, summary, _ = self._req("GET", "/g1p/faith-neutrality/outcomes?program_id=program-1")
+        self.assertEqual(summary["metrics"][0]["average"], 4.0)
+
+    def test_hardware_envelope_route_requires_service_authorization(self) -> None:
+        payload = {
+            "sequence": 1,
+            "decision": {
+                "action": "block", "control_ids": ["G1P-014"],
+                "reason_code": "beneficiary_access_discrimination", "policy_version": "1.0.0",
+                "trace_id": "trace-hw-001",
+            },
+        }
+        with patch.dict(os.environ, {
+            "G1P_HARDWARE_API_TOKEN": "hardware-api-test-token",
+            "G1P_HARDWARE_SIGNING_KEY": "hardware-signing-key-material-32-bytes",
+        }):
+            with self.assertRaises(urllib.error.HTTPError) as denied:
+                self._req("POST", "/g1p/hardware/envelope", payload)
+            self.assertEqual(denied.exception.code, 403)
+            _, envelope, _ = self._req(
+                "POST", "/g1p/hardware/envelope", payload,
+                headers={"Authorization": "Bearer hardware-api-test-token"},
+            )
+        self.assertTrue(envelope["decision_valid"])
+        self.assertEqual(envelope["policy_flags"], 1 << 15)
+        self.assertTrue(envelope["signature"])
 
     def test_cli_version_and_eval(self) -> None:
         self.assertEqual(cli_main(["version"]), 0)
