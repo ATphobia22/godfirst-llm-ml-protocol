@@ -100,8 +100,6 @@ class ServiceRequest:
     service_id: str
     eligible: bool
     devotional_content_id: str | None = None
-    devotional_opt_in: bool = False
-    devotional_content_labeled: bool = False
     devotional_consent_ref: str | None = None
 
 
@@ -221,6 +219,17 @@ class FaithNeutralityEngine:
                     metric_value REAL NOT NULL,
                     source_ref TEXT NOT NULL,
                     measured_at TEXT NOT NULL
+                )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS devotional_consents (
+                    consent_ref TEXT PRIMARY KEY,
+                    beneficiary_ref TEXT NOT NULL,
+                    content_ref TEXT NOT NULL,
+                    content_label TEXT NOT NULL,
+                    accepted INTEGER NOT NULL CHECK(accepted IN (0, 1)),
+                    granted_at TEXT NOT NULL,
+                    revoked_at TEXT
                 )"""
             )
 
@@ -352,22 +361,65 @@ class FaithNeutralityEngine:
         )
         return result
 
+    def record_devotional_consent(
+        self, *, beneficiary_id: str, content_id: str, content_label: str, accepted: bool
+    ) -> str:
+        if any(not isinstance(value, str) or not value.strip() for value in (beneficiary_id, content_id, content_label)):
+            raise ValueError("devotional_consent_subject_and_label_required")
+        if type(accepted) is not bool:
+            raise ValueError("explicit_consent_choice_required")
+        consent_ref = str(uuid.uuid4())
+        granted_at = _utc_now()
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                "INSERT INTO devotional_consents VALUES (?, ?, ?, ?, ?, ?, NULL)",
+                (consent_ref, beneficiary_id, content_id, content_label, int(accepted), granted_at),
+            )
+        self._audit(
+            "g1p_devotional_consent_recorded", "allow" if accepted else "block", "G1P-014",
+            {"consent_ref": consent_ref, "content_ref": content_id, "accepted": accepted},
+        )
+        return consent_ref
+
+    def revoke_devotional_consent(self, *, beneficiary_id: str, consent_ref: str) -> FaithPolicyDecision:
+        if not beneficiary_id.strip() or not consent_ref.strip():
+            raise ValueError("beneficiary_and_consent_reference_required")
+        with closing(self._connect()) as connection, connection:
+            cursor = connection.execute(
+                """UPDATE devotional_consents SET revoked_at = ?
+                   WHERE consent_ref = ? AND beneficiary_ref = ? AND revoked_at IS NULL""",
+                (_utc_now(), consent_ref, beneficiary_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("active_consent_not_found")
+        return self._audit_decision(
+            "g1p_devotional_consent_revoked",
+            FaithPolicyDecision("allow", ("G1P-014", "G1P-015"), "devotional_consent_revoked", self.policy_version),
+        )
+
     def evaluate_service(self, request: ServiceRequest) -> ServiceDecision:
         """Baseline eligibility is independent of belief and devotional-content choice."""
         if not request.beneficiary_id or not request.service_id:
             raise ValueError("beneficiary_and_service_ids_required")
         baseline = "allow" if request.eligible else "block"
-        devotional = bool(
+        devotional = False
+        if (
             request.eligible
             and request.devotional_content_id
-            and request.devotional_opt_in is True
-            and request.devotional_content_labeled is True
             and isinstance(request.devotional_consent_ref, str)
             and request.devotional_consent_ref.strip()
-        )
+        ):
+            with closing(self._connect()) as connection:
+                consent = connection.execute(
+                    """SELECT accepted, content_label FROM devotional_consents
+                       WHERE consent_ref = ? AND beneficiary_ref = ? AND content_ref = ?
+                         AND revoked_at IS NULL""",
+                    (request.devotional_consent_ref, request.beneficiary_id, request.devotional_content_id),
+                ).fetchone()
+            devotional = bool(consent and consent[0] == 1 and str(consent[1]).strip())
         reason = "baseline_service_independent_of_devotional_choice"
         if request.devotional_content_id and not devotional:
-            reason = "optional_devotional_content_lacks_label_or_explicit_consent_evidence"
+            reason = "optional_devotional_content_lacks_valid_unrevoked_consent"
         result = ServiceDecision(
             baseline_access=baseline,
             devotional_access=devotional,
