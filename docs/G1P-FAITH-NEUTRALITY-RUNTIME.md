@@ -8,7 +8,7 @@ The zero-dependency package exposes `FaithNeutralityEngine` through `Guardrail.f
 
 | Control | Runtime enforcement | Fail-closed behavior |
 |---|---|---|
-| G1P-013 | Provider ranking accepts only the fixed service-evidence feature set. Religious affiliation, identity, mission, or lack of affiliation is never read as a ranking feature. | Unsupported features or invalid weights suppress ranked output and require review. |
+| G1P-013 | Provider eligibility uses the same closed set of objective program criteria for every provider; ranking accepts only the fixed service-evidence feature set. Religious affiliation, identity, mission, or lack of affiliation is never read as an eligibility or ranking feature. | Missing/invalid eligibility evidence or unsupported features require review; invalid ranking features suppress ranked output. |
 | G1P-014 | Baseline beneficiary eligibility is evaluated independently from devotional-content choice. | Ineligible baseline service remains blocked for service eligibility reasons; declining devotional content never changes an otherwise eligible baseline decision. |
 | G1P-015 | Devotional participation requires voluntary choice. For a configured covered direct-DOJ funding scope, explicitly religious activity cannot be charged to direct assistance and must be separate in time or location. | Non-voluntary activity, directly charged religious activity, or missing required separation is blocked. |
 | G1P-016 | Provider rankings require complete, bounded, provenance-reviewable service evidence. Provider appeals are persisted for independent human review. | Missing evidence suppresses rank claims; unsupported ranks are not emitted. |
@@ -21,6 +21,7 @@ The funding-scope booleans are explicit deployment configuration inputs, not leg
 
 The stdlib server exposes these endpoints:
 
+- `POST /g1p/faith-neutrality/eligibility`
 - `POST /g1p/faith-neutrality/rank`
 - `POST /g1p/faith-neutrality/service`
 - `POST /g1p/faith-neutrality/notice`
@@ -33,7 +34,7 @@ The stdlib server exposes these endpoints:
 - `GET /g1p/faith-neutrality/outcomes?program_id=PROGRAM`
 - `POST /g1p/hardware/envelope`
 
-The hardware signing endpoint requires both `G1P_HARDWARE_API_TOKEN` and `G1P_HARDWARE_SIGNING_KEY`. The signing key must contain at least 32 UTF-8 bytes. Do not commit either value. Use a secrets manager in deployed environments.
+The hardware signing endpoint requires both `G1P_HARDWARE_API_TOKEN` and `G1P_HARDWARE_SIGNING_KEY`. Case resolution requires `G1P_CASE_REVIEW_API_TOKEN`; outcome ingestion requires `G1P_OUTCOME_API_TOKEN`. The signing key must contain at least 32 UTF-8 bytes. Do not commit any of these values. Use a secrets manager in deployed environments.
 
 ## Persistence and audit
 
@@ -70,4 +71,4 @@ make eval
 make release-check
 ```
 
-The runtime regression suite covers identity-blind scoring, forbidden ranking features, beneficiary opt-out invariance, direct-funding separation, notice-version matching, provider-expression preservation, complaint/appeal persistence, reviewer conflicts, outcome provenance, HMAC tamper rejection, sequence replay rejection, and RTL adapter handshake values.
+The runtime regression suite covers identity-blind eligibility and scoring, forbidden ranking features, beneficiary opt-out invariance, direct-funding separation, notice-version and service-time matching, provider-expression preservation, complaint/appeal persistence, reviewer conflicts, outcome provenance, protected write routes, HMAC tamper rejection, sequence replay rejection, and RTL adapter handshake values.
