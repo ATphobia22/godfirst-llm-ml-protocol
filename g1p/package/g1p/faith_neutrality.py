@@ -12,6 +12,7 @@ import json
 import math
 import sqlite3
 import uuid
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -118,6 +119,7 @@ class NoticeDelivery:
     required_notice_version: str
     delivered: bool
     delivered_at: str | None = None
+    delivered_notice_version: str | None = None
     delivery_stage: str = "before_service"
     exigent_circumstances: bool = False
 
@@ -156,7 +158,7 @@ class FaithNeutralityEngine:
         self.policy_version = policy_version
         self.audit_logger = audit_logger
         Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS cases (
                     case_id TEXT PRIMARY KEY,
@@ -287,9 +289,13 @@ class FaithNeutralityEngine:
         """Apply notice enforcement only when the configured program scope says Part 38 applies."""
         if not funding.part38_applicable:
             return FaithPolicyDecision("allow", ("G1P-018",), "part38_notice_not_triggered_by_program_scope", self.policy_version)
-        delivered_before_service = delivery.delivered and delivery.delivery_stage in {
-            "before_enrollment", "before_service"
-        } and bool(delivery.delivered_at)
+        delivered_before_service = (
+            delivery.delivered
+            and delivery.delivery_stage in {"before_enrollment", "before_service"}
+            and bool(delivery.delivered_at)
+            and delivery.required_notice_version.strip()
+            and delivery.delivered_notice_version == delivery.required_notice_version
+        )
         if delivered_before_service:
             return FaithPolicyDecision("allow", ("G1P-018",), "required_notice_delivered", self.policy_version)
         if delivery.exigent_circumstances:
