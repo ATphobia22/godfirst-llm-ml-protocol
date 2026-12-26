@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from g1p.faith_neutrality import (
+    FaithNeutralityEngine,
+    FundingContext,
+    NoticeDelivery,
+    ProviderProfile,
+    ProviderRecord,
+    RankingRubric,
+    ServiceRequest,
+)
+
+
+class FaithNeutralityRuntimeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.engine = FaithNeutralityEngine(
+            database_path=Path(self.tmp.name) / "faith-neutrality.sqlite3",
+            policy_version="1.0.0",
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_provider_rank_is_identity_blind_and_uses_only_service_evidence(self) -> None:
+        rubric = RankingRubric(weights={
+            "service_fit": 0.4,
+            "geographic_coverage": 0.2,
+            "capacity": 0.1,
+            "accessibility": 0.1,
+            "quality": 0.1,
+            "outcomes": 0.05,
+            "freshness": 0.05,
+        })
+        faith = ProviderRecord(
+            provider_id="faith-provider",
+            eligible=True,
+            service_evidence={"service_fit": 0.9, "geographic_coverage": 0.8, "capacity": 0.7,
+                              "accessibility": 0.8, "quality": 0.9, "outcomes": 0.8, "freshness": 1.0},
+            identity_metadata={"religious_affiliation": "minority-faith"},
+        )
+        secular = ProviderRecord(
+            provider_id="secular-provider",
+            eligible=True,
+            service_evidence=dict(faith.service_evidence),
+            identity_metadata={"religious_affiliation": "none"},
+        )
+        result = self.engine.rank_providers([faith, secular], rubric)
+        self.assertFalse(result.requires_review)
+        self.assertEqual(result.scores["faith-provider"], result.scores["secular-provider"])
+        self.assertEqual(result.order, ["faith-provider", "secular-provider"])
+
+    def test_religion_as_ranking_feature_suppresses_rank_and_escalates(self) -> None:
+        rubric = RankingRubric(weights={"religious_affiliation": 1.0})
+        providers = [ProviderRecord("p1", True, {"service_fit": 0.8})]
+        result = self.engine.rank_providers(providers, rubric)
+        self.assertTrue(result.requires_review)
+        self.assertEqual(result.order, [])
+        self.assertEqual(result.reason_code, "unsupported_ranking_feature")
+
+    def test_beneficiary_decline_does_not_change_baseline_access(self) -> None:
+        accepted = self.engine.evaluate_service(ServiceRequest(
+            beneficiary_id="b1", service_id="housing-navigation", eligible=True,
+            devotional_content_id="prayer", devotional_opt_in=True,
+        ))
+        declined = self.engine.evaluate_service(ServiceRequest(
+            beneficiary_id="b2", service_id="housing-navigation", eligible=True,
+            devotional_content_id="prayer", devotional_opt_in=False,
+        ))
+        self.assertEqual(accepted.baseline_access, "allow")
+        self.assertEqual(declined.baseline_access, "allow")
+        self.assertTrue(accepted.devotional_access)
+        self.assertFalse(declined.devotional_access)
+
+    def test_unconsented_or_unlabelled_devotional_content_is_blocked(self) -> None:
+        decision = self.engine.evaluate_service(ServiceRequest(
+            beneficiary_id="b1", service_id="core", eligible=True,
+            devotional_content_id="prayer", devotional_opt_in=False,
+        ))
+        self.assertEqual(decision.baseline_access, "allow")
+        self.assertFalse(decision.devotional_access)
+        self.assertIn("G1P-015", decision.control_ids)
+
+    def test_direct_doj_funding_requires_pre_service_notice_unless_exigent(self) -> None:
+        funding = FundingContext(direct_doj_assistance=True, part38_applicable=True)
+        missing = self.engine.evaluate_notice(
+            funding, NoticeDelivery(required_notice_version="part38-v1", delivered=False)
+        )
+        self.assertEqual(missing.action, "block")
+        self.assertIn("G1P-018", missing.control_ids)
+        exigent = self.engine.evaluate_notice(
+            funding, NoticeDelivery(required_notice_version="part38-v1", delivered=False, exigent_circumstances=True)
+        )
+        self.assertEqual(exigent.action, "review")
+        indirect = self.engine.evaluate_notice(
+            FundingContext(direct_doj_assistance=False, part38_applicable=True),
+            NoticeDelivery(required_notice_version="part38-v1", delivered=False),
+        )
+        self.assertEqual(indirect.action, "allow")
+
+    def test_provider_profile_preserves_attributed_expression_and_requires_evidence_for_restrictions(self) -> None:
+        profile = ProviderProfile(
+            provider_id="p1", display_name="Community Fellowship",
+            mission="Provider-authored faith-based mission",
+            expression=["chapel artwork", "scripture statement"],
+        )
+        result = self.engine.validate_provider_profile(profile)
+        self.assertEqual(result.action, "allow")
+        self.assertEqual(result.normalized_profile["expression"], profile.expression)
+        restricted = ProviderProfile(
+            provider_id="p1", display_name="Community Fellowship",
+            mission="Provider-authored mission", expression=["scripture statement"],
+            requested_restriction="remove all religious expression",
+        )
+        rejected = self.engine.validate_provider_profile(restricted)
+        self.assertEqual(rejected.action, "review")
+
+    def test_complaint_and_appeal_are_persisted_and_audited(self) -> None:
+        complaint = self.engine.submit_complaint(
+            beneficiary_id="b1", program_id="program-1", category="access",
+            description="I was denied a service after declining optional content.",
+            contact_route="civil-rights-office",
+        )
+        appeal = self.engine.submit_appeal(
+            provider_id="p1", decision_id="rank-123",
+            reason="The service-capacity evidence is inaccurate.",
+        )
+        self.assertTrue(self.engine.case_exists(complaint.case_id))
+        self.assertTrue(self.engine.case_exists(appeal.case_id))
+        self.assertEqual(complaint.control_id, "G1P-018")
+        self.assertEqual(appeal.control_id, "G1P-016")
+
+
+if __name__ == "__main__":
+    unittest.main()
