@@ -77,6 +77,15 @@ def create_handler(
                 raise ValueError("json_object_required")
             return parsed
 
+        def _require_configured_token(self, env_name: str) -> bool:
+            expected = os.getenv(env_name, "")
+            auth_hdr = self.headers.get("Authorization", "")
+            supplied = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
+            if not expected or not hmac.compare_digest(supplied, expected):
+                self._send_json(403, {"error": "service_authorization_failed", "scope": env_name})
+                return False
+            return True
+
         def _require_audit_auth(self) -> bool:
             token = audit_token if audit_token is not None else os.getenv("G1P_AUDIT_API_TOKEN", "")
             if not token:
@@ -440,6 +449,8 @@ def create_handler(
                 })
                 return
             if path == "/g1p/faith-neutrality/resolve-case":
+                if not self._require_configured_token("G1P_CASE_REVIEW_API_TOKEN"):
+                    return
                 try:
                     result = guard.resolve_faith_neutrality_case(
                         case_id=str(body.get("case_id", "")),
@@ -453,6 +464,8 @@ def create_handler(
                 self._send_json(200, result.to_dict())
                 return
             if path == "/g1p/faith-neutrality/outcomes":
+                if not self._require_configured_token("G1P_OUTCOME_API_TOKEN"):
+                    return
                 try:
                     metric_id = guard.record_faith_neutrality_outcome(
                         program_id=str(body.get("program_id", "")),
@@ -468,11 +481,7 @@ def create_handler(
                 self._send_json(201, {"metric_id": metric_id, "control_id": "G1P-018"})
                 return
             if path == "/g1p/hardware/envelope":
-                expected_token = os.getenv("G1P_HARDWARE_API_TOKEN", "")
-                supplied_header = self.headers.get("Authorization", "")
-                supplied_token = supplied_header[7:].strip() if supplied_header.startswith("Bearer ") else ""
-                if not expected_token or not hmac.compare_digest(supplied_token, expected_token):
-                    self._send_json(403, {"error": "hardware_signing_authorization_failed"})
+                if not self._require_configured_token("G1P_HARDWARE_API_TOKEN"):
                     return
                 signing_key = os.getenv("G1P_HARDWARE_SIGNING_KEY", "").encode("utf-8")
                 try:
