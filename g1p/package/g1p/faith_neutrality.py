@@ -85,6 +85,7 @@ class RankingResult:
     reason_code: str
     policy_version: str
     evidence_refs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    evidence_observed_at: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
     def to_policy_decision(self) -> FaithPolicyDecision:
         action = "review" if self.requires_review else ("allow" if self.order else "block")
@@ -385,9 +386,16 @@ class FaithNeutralityEngine:
             provider.provider_id: tuple(provider.service_evidence_refs[feature] for feature in weights)
             for provider in eligible
         }
+        evidence_observed_at = {
+            provider.provider_id: {
+                feature: provider.service_evidence_observed_at[feature] for feature in weights
+            }
+            for provider in eligible
+        }
         result = RankingResult(
             order, scores, False, "service_evidence_ranked", self.policy_version,
             evidence_refs=evidence_refs,
+            evidence_observed_at=evidence_observed_at,
         )
         self._audit(
             "g1p_provider_ranking", "allow", "G1P-013",
