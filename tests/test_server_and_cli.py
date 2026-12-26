@@ -145,13 +145,47 @@ class TestServerAndCLI(unittest.TestCase):
         _, result, _ = self._req(
             "POST", "/g1p/faith-neutrality/eligibility",
             {"provider": {
-                "provider_id": "provider-1", "eligible": True, "service_evidence": {},
+                "provider_id": "provider-1", "service_evidence": {},
                 "identity_metadata": {"religious_affiliation": "minority-faith"},
                 "eligibility_evidence": {key: True for key in criteria},
             }, "required_criteria": criteria},
         )
         self.assertEqual(result["action"], "allow")
         self.assertEqual(result["control_ids"], ["G1P-013"])
+
+    def test_provider_ranking_requires_objective_eligibility_and_ignores_identity(self) -> None:
+        evidence = {
+            "service_fit": 0.9, "geographic_coverage": 0.8, "capacity": 0.7,
+            "accessibility": 0.8, "quality": 0.9, "outcomes": 0.8, "freshness": 1.0,
+        }
+        eligibility = {"program_eligibility": True}
+        _, ranked, _ = self._req(
+            "POST", "/g1p/faith-neutrality/rank",
+            {
+                "weights": {"service_fit": 1.0},
+                "required_eligibility_criteria": ["program_eligibility"],
+                "providers": [
+                    {"provider_id": "faith", "service_evidence": evidence,
+                     "identity_metadata": {"religious_affiliation": "faith-based"},
+                     "eligibility_evidence": eligibility},
+                    {"provider_id": "secular", "service_evidence": evidence,
+                     "identity_metadata": {"religious_affiliation": "none"},
+                     "eligibility_evidence": eligibility},
+                ],
+            },
+        )
+        self.assertFalse(ranked["requires_review"])
+        self.assertEqual(ranked["scores"]["faith"], ranked["scores"]["secular"])
+        _, suppressed, _ = self._req(
+            "POST", "/g1p/faith-neutrality/rank",
+            {
+                "weights": {"religious_affiliation": 1.0},
+                "required_eligibility_criteria": ["program_eligibility"],
+                "providers": [],
+            },
+        )
+        self.assertTrue(suppressed["requires_review"])
+        self.assertEqual(suppressed["order"], [])
 
     def test_hardware_envelope_route_requires_service_authorization(self) -> None:
         payload = {
