@@ -58,6 +58,6 @@ MIT License — freely given to all people, all nations, and all developers.
 The proposed [G1P-STD-1.0 safety blueprint](docs/G1P-STD-1.0.md) includes equal organizational treatment, beneficiary freedom of conscience, voluntary and functionally separate devotional content, evidence-based provider ranking, organizational expression, notice, redress, and human-reviewed outcomes.
 
 - [DOJ FBCI legal and G1P design crosswalk](docs/DOJ-FBCI-AND-G1P-CROSSWALK.md) — distinguishes archived Task Force history from current DOJ Part 38 guidance and maps source principles to product controls.
-- [Machine-readable faith-neutrality criteria](criteria/G1P-FAITH-NEUTRALITY.json) — testable criteria G1P-013 through G1P-018, evidence expectations, and fail behavior.
+- [Machine-readable faith-neutrality criteria](criteria/G1P-FAITH-NEUTRALITY.json) — testable criteria G1P-013 through G1P-018, evidence expectations, and fail behavior.\n- [Implementation roadmap](docs/G1P-FAITH-NEUTRALITY-IMPLEMENTATION.md) — P0/P1/P2 engineering work and acceptance gates.\n- [Conformance worksheet](docs/G1P-FAITH-NEUTRALITY-CONFORMANCE.md) — scoped evidence and test recording.
 
 These controls are proposed engineering requirements, not legal advice or a claim that a platform UI alone satisfies federal funding rules. Assess applicability by program, award, funding source, actor, jurisdiction, and facts.
