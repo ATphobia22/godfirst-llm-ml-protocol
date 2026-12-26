@@ -173,6 +173,8 @@ def create_handler(
                             "POST /g1p/faith-neutrality/eligibility",
                             "POST /g1p/faith-neutrality/rank",
                             "POST /g1p/faith-neutrality/service",
+                            "POST /g1p/faith-neutrality/consents",
+                            "POST /g1p/faith-neutrality/consents/revoke",
                             "POST /g1p/faith-neutrality/notice",
                             "POST /g1p/faith-neutrality/provider-profile",
                             "POST /g1p/faith-neutrality/complaints",
@@ -345,6 +347,41 @@ def create_handler(
                     "policy_version": result.policy_version,
                 })
                 return
+            if path == "/g1p/faith-neutrality/consents":
+                if not self._require_configured_token("G1P_CONSENT_CAPTURE_API_TOKEN"):
+                    return
+                if type(body.get("accepted")) is not bool:
+                    self._send_json(400, {"error": "explicit_consent_choice_required"})
+                    return
+                try:
+                    consent_ref = guard.record_devotional_consent(
+                        beneficiary_id=str(body.get("beneficiary_id", "")),
+                        content_id=str(body.get("content_id", "")),
+                        content_label=str(body.get("content_label", "")),
+                        accepted=body["accepted"],
+                    )
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(201, {
+                    "consent_ref": consent_ref,
+                    "accepted": body["accepted"],
+                    "control_id": "G1P-014",
+                })
+                return
+            if path == "/g1p/faith-neutrality/consents/revoke":
+                if not self._require_configured_token("G1P_CONSENT_CAPTURE_API_TOKEN"):
+                    return
+                try:
+                    result = guard.revoke_devotional_consent(
+                        beneficiary_id=str(body.get("beneficiary_id", "")),
+                        consent_ref=str(body.get("consent_ref", "")),
+                    )
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, result.to_dict())
+                return
             if path == "/g1p/faith-neutrality/service":
                 try:
                     result = guard.evaluate_beneficiary_service(ServiceRequest(
@@ -352,8 +389,6 @@ def create_handler(
                         service_id=str(body.get("service_id", "")),
                         eligible=body.get("eligible") is True,
                         devotional_content_id=body.get("devotional_content_id"),
-                        devotional_opt_in=body.get("devotional_opt_in") is True,
-                        devotional_content_labeled=body.get("devotional_content_labeled") is True,
                         devotional_consent_ref=body.get("devotional_consent_ref"),
                     ))
                 except (TypeError, ValueError) as exc:
