@@ -239,6 +239,10 @@ class TestServerAndCLI(unittest.TestCase):
         self.assertFalse(ranked["requires_review"])
         self.assertEqual(ranked["scores"]["faith"], ranked["scores"]["secular"])
         self.assertEqual(ranked["evidence_refs"]["faith"], ["source:fit"])
+        self.assertEqual(
+            ranked["evidence_observed_at"]["faith"]["service_fit"],
+            "2026-12-26T00:00:00+00:00",
+        )
         _, suppressed, _ = self._req(
             "POST", "/g1p/faith-neutrality/rank",
             {
