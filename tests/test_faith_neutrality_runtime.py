@@ -6,6 +6,9 @@ from pathlib import Path
 
 from g1p.faith_neutrality import (
     FaithNeutralityEngine,
+    FaithPolicyDecision,
+    HardwareDecisionBridge,
+    HardwarePolicyEnvelope,
     FundingContext,
     NoticeDelivery,
     ProviderProfile,
@@ -110,7 +113,7 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         )
         result = self.engine.validate_provider_profile(profile)
         self.assertEqual(result.action, "allow")
-        self.assertEqual(result.normalized_profile["expression"], profile.expression)
+        self.assertEqual(result.details["normalized_profile"]["expression"], list(profile.expression))
         restricted = ProviderProfile(
             provider_id="p1", display_name="Community Fellowship",
             mission="Provider-authored mission", expression=["scripture statement"],
@@ -118,6 +121,37 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         )
         rejected = self.engine.validate_provider_profile(restricted)
         self.assertEqual(rejected.action, "review")
+
+    def test_hardware_bridge_signs_policy_and_rejects_tamper_and_replay(self) -> None:
+        bridge = HardwareDecisionBridge(b"g1p-test-signing-key-material-32-bytes", policy_version="1.0.0")
+        decision = FaithPolicyDecision(
+            action="block", control_ids=("G1P-014",),
+            reason_code="beneficiary_access_discrimination", policy_version="1.0.0",
+        )
+        envelope = bridge.encode(decision, sequence=7)
+        self.assertTrue(envelope.decision_valid)
+        self.assertEqual(envelope.policy_flags, 1 << 15)
+        self.assertTrue(bridge.verify(envelope, last_sequence=6))
+        self.assertFalse(bridge.verify(envelope, last_sequence=7))
+        tampered = HardwarePolicyEnvelope(
+            **{**envelope.unsigned_payload(), "policy_flags": 0},
+            signature=envelope.signature,
+        )
+        self.assertFalse(bridge.verify(tampered, last_sequence=6))
+
+    def test_hardware_bridge_allows_valid_allow_and_rejects_policy_version_mismatch(self) -> None:
+        bridge = HardwareDecisionBridge(b"g1p-test-signing-key-material-32-bytes", policy_version="1.0.0")
+        allowed = FaithPolicyDecision(
+            action="allow", control_ids=("G1P-017",),
+            reason_code="provider_expression_preserved", policy_version="1.0.0",
+        )
+        self.assertEqual(bridge.encode(allowed, sequence=1).policy_flags, 0)
+        wrong_version = FaithPolicyDecision(
+            action="allow", control_ids=("G1P-017",),
+            reason_code="stale_policy", policy_version="0.9.0",
+        )
+        with self.assertRaises(ValueError):
+            bridge.encode(wrong_version, sequence=2)
 
     def test_complaint_and_appeal_are_persisted_and_audited(self) -> None:
         complaint = self.engine.submit_complaint(
