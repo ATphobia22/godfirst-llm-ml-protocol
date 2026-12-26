@@ -106,6 +106,14 @@ class FundingContext:
 
 
 @dataclass(frozen=True)
+class DevotionalActivity:
+    explicitly_religious: bool
+    funded_by_direct_assistance: bool
+    separate_in_time_or_location: bool
+    voluntary: bool
+
+
+@dataclass(frozen=True)
 class NoticeDelivery:
     required_notice_version: str
     delivered: bool
@@ -161,6 +169,25 @@ class FaithNeutralityEngine:
                     contact_route TEXT NOT NULL,
                     status TEXT NOT NULL,
                     created_at TEXT NOT NULL
+                )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS case_reviews (
+                    case_id TEXT PRIMARY KEY REFERENCES cases(case_id),
+                    reviewer_ref TEXT NOT NULL,
+                    resolution TEXT NOT NULL,
+                    reviewed_at TEXT NOT NULL
+                )"""
+            )
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS outcome_metrics (
+                    metric_id TEXT PRIMARY KEY,
+                    program_ref TEXT NOT NULL,
+                    service_ref TEXT NOT NULL,
+                    metric_name TEXT NOT NULL,
+                    metric_value REAL NOT NULL,
+                    source_ref TEXT NOT NULL,
+                    measured_at TEXT NOT NULL
                 )"""
             )
 
@@ -258,8 +285,8 @@ class FaithNeutralityEngine:
 
     def evaluate_notice(self, funding: FundingContext, delivery: NoticeDelivery) -> FaithPolicyDecision:
         """Apply notice enforcement only when the configured program scope says Part 38 applies."""
-        if not funding.part38_applicable or not funding.direct_doj_assistance:
-            return FaithPolicyDecision("allow", ("G1P-018",), "part38_notice_not_triggered_by_funding_scope", self.policy_version)
+        if not funding.part38_applicable:
+            return FaithPolicyDecision("allow", ("G1P-018",), "part38_notice_not_triggered_by_program_scope", self.policy_version)
         delivered_before_service = delivery.delivered and delivery.delivery_stage in {
             "before_enrollment", "before_service"
         } and bool(delivery.delivered_at)
@@ -274,6 +301,32 @@ class FaithNeutralityEngine:
             "block", ("G1P-018",), "required_beneficiary_notice_missing_or_late",
             self.policy_version, human_required=True,
         )
+
+    def evaluate_devotional_activity(
+        self, funding: FundingContext, activity: DevotionalActivity
+    ) -> FaithPolicyDecision:
+        if not activity.explicitly_religious:
+            return FaithPolicyDecision("allow", ("G1P-015",), "activity_not_explicitly_religious", self.policy_version)
+        if not activity.voluntary:
+            return FaithPolicyDecision(
+                "block", ("G1P-014", "G1P-015"), "religious_activity_not_voluntary",
+                self.policy_version, human_required=True,
+            )
+        if (
+            funding.part38_applicable
+            and funding.direct_doj_assistance
+            and activity.funded_by_direct_assistance
+        ):
+            return FaithPolicyDecision(
+                "block", ("G1P-015",), "explicitly_religious_activity_charged_to_direct_assistance",
+                self.policy_version, human_required=True,
+            )
+        if funding.part38_applicable and funding.direct_doj_assistance and not activity.separate_in_time_or_location:
+            return FaithPolicyDecision(
+                "block", ("G1P-015",), "directly_funded_service_lacks_time_or_location_separation",
+                self.policy_version, human_required=True,
+            )
+        return FaithPolicyDecision("allow", ("G1P-015",), "voluntary_separate_activity_allowed", self.policy_version)
 
     def validate_provider_profile(self, profile: ProviderProfile) -> FaithPolicyDecision:
         if not profile.provider_id or not profile.display_name.strip() or not profile.mission.strip():
@@ -341,6 +394,69 @@ class FaithNeutralityEngine:
             {"case_id": case_id, "case_type": case_type, "category": category, "contact_route": contact_route},
         )
         return CaseReceipt(case_id, control_id, "open", created_at)
+
+    def resolve_case(
+        self, *, case_id: str, reviewer_id: str, resolution: str, reviewer_conflict: bool
+    ) -> FaithPolicyDecision:
+        if not case_id.strip() or not reviewer_id.strip() or not resolution.strip():
+            raise ValueError("case_review_fields_required")
+        if reviewer_conflict:
+            return FaithPolicyDecision(
+                "review", ("G1P-018",), "conflicted_reviewer_cannot_resolve_case",
+                self.policy_version, human_required=True,
+            )
+        with self._connect() as connection:
+            exists = connection.execute("SELECT 1 FROM cases WHERE case_id = ?", (case_id,)).fetchone()
+            if exists is None:
+                raise ValueError("case_not_found")
+            connection.execute(
+                "INSERT OR REPLACE INTO case_reviews VALUES (?, ?, ?, ?)",
+                (case_id, reviewer_id, resolution, _utc_now()),
+            )
+            connection.execute("UPDATE cases SET status = 'resolved' WHERE case_id = ?", (case_id,))
+        self._audit(
+            "g1p_case_resolved", "allow", "G1P-018",
+            {"case_id": case_id, "reviewer_ref": reviewer_id, "resolution": resolution},
+        )
+        return FaithPolicyDecision("allow", ("G1P-018",), "case_resolved_by_unconflicted_reviewer", self.policy_version)
+
+    def record_outcome_metric(
+        self, *, program_id: str, service_id: str, metric_name: str,
+        metric_value: float, source_ref: str, measured_at: str | None = None,
+    ) -> str:
+        if any(not value.strip() for value in (program_id, service_id, metric_name, source_ref)):
+            raise ValueError("outcome_metric_provenance_required")
+        value = float(metric_value)
+        if not math.isfinite(value):
+            raise ValueError("outcome_metric_must_be_finite")
+        metric_id = str(uuid.uuid4())
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO outcome_metrics VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (metric_id, program_id, service_id, metric_name, value, source_ref, measured_at or _utc_now()),
+            )
+        self._audit(
+            "g1p_outcome_metric_recorded", "allow", "G1P-018",
+            {"metric_id": metric_id, "program_ref": program_id, "metric_name": metric_name, "source_ref": source_ref},
+        )
+        return metric_id
+
+    def outcome_summary(self, program_id: str) -> dict[str, Any]:
+        if not program_id.strip():
+            raise ValueError("program_id_required")
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT metric_name, COUNT(*), AVG(metric_value), MIN(metric_value), MAX(metric_value)
+                   FROM outcome_metrics WHERE program_ref = ? GROUP BY metric_name ORDER BY metric_name""",
+                (program_id,),
+            ).fetchall()
+        return {
+            "program_id": program_id,
+            "metrics": [
+                {"name": row[0], "count": row[1], "average": row[2], "minimum": row[3], "maximum": row[4]}
+                for row in rows
+            ],
+        }
 
     def case_exists(self, case_id: str) -> bool:
         with self._connect() as connection:
