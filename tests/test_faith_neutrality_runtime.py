@@ -111,6 +111,10 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         self.assertEqual(declined.baseline_access, "allow")
         self.assertTrue(accepted.devotional_access)
         self.assertFalse(declined.devotional_access)
+        self.assertEqual(declined.to_policy_decision(channel="baseline").action, "allow")
+        self.assertEqual(declined.to_policy_decision(channel="devotional").action, "block")
+        with self.assertRaises(ValueError):
+            declined.to_policy_decision(channel="unknown")
 
     def test_unconsented_or_unlabelled_devotional_content_is_blocked(self) -> None:
         decision = self.engine.evaluate_service(ServiceRequest(
