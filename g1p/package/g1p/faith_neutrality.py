@@ -13,6 +13,7 @@ import math
 import sqlite3
 import uuid
 from contextlib import closing
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -428,7 +429,7 @@ class FaithNeutralityEngine:
             raise ValueError("case_field_limit_exceeded")
         case_id = str(uuid.uuid4())
         created_at = _utc_now()
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute(
                 "INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (case_id, case_type, control_id, subject_ref, program_ref, category,
@@ -519,6 +520,9 @@ class HardwarePolicyEnvelope:
     decision_valid: bool
     policy_flags: int
     human_required: bool
+    control_ids: tuple[str, ...]
+    reason_code: str
+    evidence_refs: tuple[str, ...]
     created_at: str
     signature: str
 
@@ -532,6 +536,9 @@ class HardwarePolicyEnvelope:
             "decision_valid": self.decision_valid,
             "policy_flags": self.policy_flags,
             "human_required": self.human_required,
+            "control_ids": list(self.control_ids),
+            "reason_code": self.reason_code,
+            "evidence_refs": list(self.evidence_refs),
             "created_at": self.created_at,
         }
 
@@ -582,6 +589,9 @@ class HardwareDecisionBridge:
             "decision_valid": True,
             "policy_flags": flags,
             "human_required": decision.human_required or decision.action == "review",
+            "control_ids": list(decision.control_ids),
+            "reason_code": decision.reason_code,
+            "evidence_refs": list(decision.evidence_refs),
             "created_at": _utc_now(),
         }
         signature = hmac.new(self._key, _canonical_json(unsigned), hashlib.sha256).hexdigest()
@@ -600,6 +610,9 @@ class HardwareDecisionBridge:
             or envelope.policy_flags != (0 if envelope.decision == "allow" else (1 << GOVERNANCE_INTERLOCK_BIT))
             or (envelope.decision == "review" and not envelope.human_required)
             or not envelope.trace_id.strip()
+            or not envelope.reason_code.strip()
+            or not set(envelope.control_ids).issubset(CONTROL_IDS)
+            or len(envelope.control_ids) != len(set(envelope.control_ids))
             or max_age_seconds <= 0
         ):
             return False
