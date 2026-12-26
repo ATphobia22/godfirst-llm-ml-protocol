@@ -98,7 +98,7 @@ class TestServerAndCLI(unittest.TestCase):
         _, service, _ = self._req(
             "POST", "/g1p/faith-neutrality/service",
             {"beneficiary_id": "b1", "service_id": "core", "eligible": True,
-             "devotional_content_id": "prayer", "devotional_opt_in": False},
+             "devotional_content_id": "prayer"},
         )
         self.assertEqual(service["baseline_access"], "allow")
         self.assertFalse(service["devotional_access"])
