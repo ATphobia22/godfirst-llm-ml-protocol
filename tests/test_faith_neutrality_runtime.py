@@ -80,6 +80,8 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
             service_evidence=dict(faith.service_evidence),
             identity_metadata={"religious_affiliation": "none"},
             eligibility_evidence={key: True for key in ("program_eligibility", "required_credentials", "service_area_coverage")},
+            service_evidence_refs={key: f"source:{key}" for key in ("service_fit", "geographic_coverage", "capacity", "accessibility", "quality", "outcomes", "freshness")},
+            service_evidence_observed_at={key: "2026-12-26T00:00:00+00:00" for key in ("service_fit", "geographic_coverage", "capacity", "accessibility", "quality", "outcomes", "freshness")},
         )
         result = self.engine.rank_providers(
             [faith, secular], rubric,
