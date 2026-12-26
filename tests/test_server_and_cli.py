@@ -55,7 +55,7 @@ class TestServerAndCLI(unittest.TestCase):
 
         status, caps, _ = self._req("GET", "/g1p/capabilities")
         self.assertEqual(status, 200)
-        self.assertEqual(len(caps["routes"]), 31)
+        self.assertEqual(len(caps["routes"]), 33)
 
         status, report, _ = self._req("GET", "/g1p/compliance/report")
         self.assertEqual(status, 200)
@@ -160,6 +160,43 @@ class TestServerAndCLI(unittest.TestCase):
                 headers={"Authorization": "Bearer restriction-review-token"},
             )
         self.assertEqual(approved["action"], "allow")
+
+    def test_authenticated_consent_receipt_controls_devotional_channel_and_revocation(self) -> None:
+        payload = {
+            "beneficiary_id": "beneficiary-1",
+            "content_id": "optional-prayer",
+            "content_label": "Optional devotional content",
+            "accepted": True,
+        }
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            self._req("POST", "/g1p/faith-neutrality/consents", payload)
+        self.assertEqual(denied.exception.code, 403)
+
+        with patch.dict(os.environ, {"G1P_CONSENT_CAPTURE_API_TOKEN": "consent-capture-token"}):
+            _, receipt, _ = self._req(
+                "POST", "/g1p/faith-neutrality/consents", payload,
+                headers={"Authorization": "Bearer consent-capture-token"},
+            )
+            request = {
+                "beneficiary_id": "beneficiary-1",
+                "service_id": "core",
+                "eligible": True,
+                "devotional_content_id": "optional-prayer",
+                "devotional_consent_ref": receipt["consent_ref"],
+            }
+            _, accepted, _ = self._req("POST", "/g1p/faith-neutrality/service", request)
+            self.assertEqual(accepted["baseline_access"], "allow")
+            self.assertTrue(accepted["devotional_access"])
+
+            _, revoked, _ = self._req(
+                "POST", "/g1p/faith-neutrality/consents/revoke",
+                {"beneficiary_id": "beneficiary-1", "consent_ref": receipt["consent_ref"]},
+                headers={"Authorization": "Bearer consent-capture-token"},
+            )
+            self.assertEqual(revoked["action"], "allow")
+            _, after_revoke, _ = self._req("POST", "/g1p/faith-neutrality/service", request)
+            self.assertEqual(after_revoke["baseline_access"], "allow")
+            self.assertFalse(after_revoke["devotional_access"])
 
     def test_provider_eligibility_endpoint_uses_published_objective_criteria(self) -> None:
         criteria = ["program_eligibility", "required_credentials"]
