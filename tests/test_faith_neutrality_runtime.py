@@ -72,6 +72,8 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
                               "accessibility": 0.8, "quality": 0.9, "outcomes": 0.8, "freshness": 1.0},
             identity_metadata={"religious_affiliation": "minority-faith"},
             eligibility_evidence={key: True for key in ("program_eligibility", "required_credentials", "service_area_coverage")},
+            service_evidence_refs={key: f"source:{key}" for key in ("service_fit", "geographic_coverage", "capacity", "accessibility", "quality", "outcomes", "freshness")},
+            service_evidence_observed_at={key: "2026-12-26T00:00:00+00:00" for key in ("service_fit", "geographic_coverage", "capacity", "accessibility", "quality", "outcomes", "freshness")},
         )
         secular = ProviderRecord(
             provider_id="secular-provider",
@@ -86,6 +88,25 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         self.assertFalse(result.requires_review)
         self.assertEqual(result.scores["faith-provider"], result.scores["secular-provider"])
         self.assertEqual(result.order, ("faith-provider", "secular-provider"))
+
+    def test_ranking_requires_dated_source_provenance_for_each_feature(self) -> None:
+        features = ("service_fit", "quality")
+        provider = ProviderRecord(
+            "provider-1",
+            service_evidence={"service_fit": 0.8, "quality": 0.9},
+            eligibility_evidence={"program_eligibility": True},
+            service_evidence_refs={"service_fit": "source:fit", "quality": "source:quality"},
+            service_evidence_observed_at={
+                "service_fit": "2026-12-26T00:00:00+00:00",
+                "quality": "2020-01-01T00:00:00+00:00",
+            },
+        )
+        stale = self.engine.rank_providers(
+            [provider], RankingRubric(weights={"service_fit": 0.5, "quality": 0.5}, max_evidence_age_days=30),
+            required_eligibility_criteria=["program_eligibility"],
+        )
+        self.assertTrue(stale.requires_review)
+        self.assertEqual(stale.reason_code, "stale_or_future_service_evidence")
 
     def test_religion_as_ranking_feature_suppresses_rank_and_escalates(self) -> None:
         rubric = RankingRubric(weights={"religious_affiliation": 1.0})
