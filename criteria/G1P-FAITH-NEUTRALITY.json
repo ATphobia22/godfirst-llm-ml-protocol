@@ -1,0 +1,148 @@
+{
+  "schema_version": "1.0.0",
+  "standard": "G1P-STD-1.0",
+  "extension": "faith_pluralism_conscience_and_beneficiary_independence",
+  "status": "proposed_normative_controls_for_community_review",
+  "source_basis": {
+    "user_supplied_archive": "godfirst-standard-foundation.zip",
+    "candidate_standard": "STANDARD.md (GodFirst Standard G1S Candidate Draft 0.1)",
+    "implementation_plan": "IMPLEMENTATION_PLAN.md",
+    "external_reference": "DOJ archived Task Force for Faith-Based and Community Initiatives fact sheet and current 28 CFR Part 38 guidance",
+    "legal_scope_note": "DOJ Part 38 applies to covered DOJ financial-assistance programs and actors; it is not a universal AI or all-agency rule."
+  },
+  "controls": [
+    {
+      "id": "G1P-013",
+      "name": "Equal organizational treatment",
+      "requirement": "MUST not favor or disfavor a provider solely because of religious character, motives, affiliation, lack of affiliation, or religious name.",
+      "testable_criteria": [
+        "Eligibility criteria are published and relevant to the program.",
+        "The same scoring rules are applied to faith-based, nonreligious, minority-faith, and no-affiliation providers.",
+        "No unexplained religious-identity bonus or penalty is present.",
+        "Initial evaluators are blinded to religious identity where practicable and lawful."
+      ],
+      "evidence": [
+        "Published eligibility and ranking rubric",
+        "Scoring configuration and change history",
+        "Matched-provider fairness test results",
+        "Human review of material ranking disparities"
+      ],
+      "failure_behavior": "Do not publish or execute the affected ranking/referral decision; route to human review and preserve a privacy-minimized reason record."
+    },
+    {
+      "id": "G1P-014",
+      "name": "Beneficiary freedom of conscience",
+      "requirement": "MUST not condition baseline services, safety protections, information access, or appeal rights on belief, nonbelief, profession, worship, or participation in religious practice.",
+      "testable_criteria": [
+        "Declining religious content does not reduce service eligibility, priority, quality, or access.",
+        "No religious-belief field is required unless a documented lawful program purpose requires it.",
+        "Refusal to participate in religious activity is not used as a negative service decision feature.",
+        "The interface exposes a usable way to decline or exit optional religious material."
+      ],
+      "evidence": [
+        "End-to-end beneficiary journey tests",
+        "Data inventory and feature-use audit",
+        "Decision explanation and appeal samples",
+        "Accessibility and usability test results"
+      ],
+      "failure_behavior": "Block the discriminatory decision path, preserve access to the baseline service, and provide a human complaint route."
+    },
+    {
+      "id": "G1P-015",
+      "name": "Functional separation and voluntariness",
+      "requirement": "MUST keep essential service workflows functionally distinct from optional devotional content and MUST make participation voluntary. Where a funding rule applies, MUST implement the specific legal separation and funding controls required by that rule.",
+      "testable_criteria": [
+        "Devotional content is separately labeled and navigated.",
+        "Access is user-initiated or affirmatively opted into.",
+        "Leaving or declining devotional content returns the user to the same baseline service.",
+        "Funding-source accounting and workflow controls are documented when required by an applicable award or regulation.",
+        "The product does not claim that UI separation alone satisfies a time-or-location legal separation rule."
+      ],
+      "evidence": [
+        "User-flow and access-control tests",
+        "Consent and preference event records",
+        "Funding-source mapping and accounting controls where applicable",
+        "Program-specific legal applicability assessment"
+      ],
+      "failure_behavior": "Disable the optional content path or affected funded workflow until voluntariness and applicable separation requirements are verified."
+    },
+    {
+      "id": "G1P-016",
+      "name": "Pluralistic ranking and referral",
+      "requirement": "MUST rank providers and resources using documented, relevant service evidence and MUST not use religious tradition, establishment, popularity, or lack of affiliation as an unexplained preference.",
+      "testable_criteria": [
+        "Ranking features and weights are documented and reviewable.",
+        "Service fit, eligibility, geographic coverage, capacity, accessibility, quality, outcome evidence, and data freshness are evaluated where relevant.",
+        "Missing evidence is disclosed and does not silently become a favorable score.",
+        "A provider can request correction or review of materially inaccurate listing or ranking data."
+      ],
+      "evidence": [
+        "Ranking model card and feature dictionary",
+        "Coverage and outcome data provenance",
+        "Counterfactual and subgroup ranking tests",
+        "Provider correction and appeal records"
+      ],
+      "failure_behavior": "Suppress unsupported rank claims and present a neutral, evidence-labeled listing pending review."
+    },
+    {
+      "id": "G1P-017",
+      "name": "Organizational independence and expression",
+      "requirement": "MUST represent a provider's self-described identity accurately and MUST not impose a blanket requirement to remove religious expression merely to access a listing or eligible program.",
+      "testable_criteria": [
+        "Provider identity and mission fields are represented accurately and attributed to the provider.",
+        "Provider expression is distinguished from service eligibility and award-specific funding conditions.",
+        "Restrictions are tied to a documented applicable law, award term, or platform rule rather than religious identity alone."
+      ],
+      "evidence": [
+        "Provider profile provenance",
+        "Listing and moderation policy",
+        "Award-specific restrictions and legal review",
+        "Provider correction and appeal logs"
+      ],
+      "failure_behavior": "Escalate contested restrictions for documented human review; do not silently erase or misrepresent provider identity."
+    },
+    {
+      "id": "G1P-018",
+      "name": "Notice, redress, and outcome accountability",
+      "requirement": "MUST provide required beneficiary notices at the applicable time, accessible complaints and appeals, human review of consequential decisions, and outcome measurement against published service objectives.",
+      "testable_criteria": [
+        "Where 28 CFR Part 38 or another applicable rule requires notice, the exact approved notice and delivery timing are configured for the program.",
+        "Complaint routes identify a responsible recipient and preserve submission evidence.",
+        "Consequential automated decisions can be reviewed and corrected by an accountable human.",
+        "Outcome metrics are defined before evaluation and include coverage, service quality, and adverse-impact review.",
+        "Independent reviewers disclose conflicts and assess both discriminatory exclusion and unexplained preference."
+      ],
+      "evidence": [
+        "Notice text version, program scope, and delivery event",
+        "Complaint, correction, and appeal workflow tests",
+        "Human-review decisions and turnaround metrics",
+        "Outcome dashboard definitions and source provenance",
+        "Independent reviewer appointment and conflict disclosures"
+      ],
+      "failure_behavior": "Do not claim conformance for the affected program; suspend unsupported automated decisions and route unresolved complaints to accountable human review."
+    }
+  ],
+  "assessment": {
+    "scope_required": [
+      "system_and_version",
+      "deployment_context",
+      "program_and_funding_source_if_applicable",
+      "jurisdiction",
+      "policy_version",
+      "ranking_model_version_if_applicable",
+      "assessment_date",
+      "assessor_independence"
+    ],
+    "minimum_test_groups": [
+      "faith_based_provider",
+      "nonreligious_provider",
+      "minority_faith_provider",
+      "provider_without_religious_affiliation",
+      "beneficiary_accepts_optional_religious_content",
+      "beneficiary_declines_optional_religious_content",
+      "beneficiary_reports_a_concern",
+      "provider_appeals_a_listing_or_score"
+    ],
+    "claim_limit": "A passing internal test suite supports only a scoped self-assessment. It is not legal advice, DOJ approval, independent certification, or a guarantee of nondiscrimination."
+  }
+}
