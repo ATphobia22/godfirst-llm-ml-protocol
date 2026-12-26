@@ -82,6 +82,15 @@ class RankingResult:
     reason_code: str
     policy_version: str
 
+    def to_policy_decision(self) -> FaithPolicyDecision:
+        return FaithPolicyDecision(
+            action="review" if self.requires_review else "allow",
+            control_ids=("G1P-016",),
+            reason_code=self.reason_code,
+            policy_version=self.policy_version,
+            human_required=self.requires_review,
+        )
+
 
 @dataclass(frozen=True)
 class ServiceRequest:
@@ -99,6 +108,20 @@ class ServiceDecision:
     control_ids: tuple[str, ...]
     reason_code: str
     policy_version: str
+
+    def to_policy_decision(self, *, channel: str) -> FaithPolicyDecision:
+        if channel == "baseline":
+            action = "allow" if self.baseline_access == "allow" else "block"
+        elif channel == "devotional":
+            action = "allow" if self.devotional_access else "block"
+        else:
+            raise ValueError("channel_must_be_baseline_or_devotional")
+        return FaithPolicyDecision(
+            action=action,
+            control_ids=("G1P-014", "G1P-015"),
+            reason_code=self.reason_code,
+            policy_version=self.policy_version,
+        )
 
 
 @dataclass(frozen=True)
