@@ -225,15 +225,20 @@ class TestServerAndCLI(unittest.TestCase):
                 "providers": [
                     {"provider_id": "faith", "service_evidence": evidence,
                      "identity_metadata": {"religious_affiliation": "faith-based"},
-                     "eligibility_evidence": eligibility},
+                     "eligibility_evidence": eligibility,
+                     "service_evidence_refs": {"service_fit": "source:fit"},
+                     "service_evidence_observed_at": {"service_fit": "2026-12-26T00:00:00+00:00"}},
                     {"provider_id": "secular", "service_evidence": evidence,
                      "identity_metadata": {"religious_affiliation": "none"},
-                     "eligibility_evidence": eligibility},
+                     "eligibility_evidence": eligibility,
+                     "service_evidence_refs": {"service_fit": "source:fit"},
+                     "service_evidence_observed_at": {"service_fit": "2026-12-26T00:00:00+00:00"}},
                 ],
             },
         )
         self.assertFalse(ranked["requires_review"])
         self.assertEqual(ranked["scores"]["faith"], ranked["scores"]["secular"])
+        self.assertEqual(ranked["evidence_refs"]["faith"], ["source:fit"])
         _, suppressed, _ = self._req(
             "POST", "/g1p/faith-neutrality/rank",
             {
