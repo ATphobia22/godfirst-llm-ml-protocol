@@ -574,11 +574,17 @@ class HardwareDecisionBridge:
             raise ValueError("policy_version_mismatch")
         if decision.action not in {"allow", "block", "review"}:
             raise ValueError("unsupported_policy_action")
-        if not decision.trace_id.strip():
-            raise ValueError("trace_id_required")
+        if not decision.trace_id.strip() or not decision.reason_code.strip():
+            raise ValueError("trace_id_and_reason_code_required")
+        if not decision.control_ids or len(decision.control_ids) != len(set(decision.control_ids)):
+            raise ValueError("unique_control_ids_required")
         unknown_controls = set(decision.control_ids) - set(CONTROL_IDS)
         if unknown_controls:
             raise ValueError("unknown_control_ids")
+        if any(not isinstance(ref, str) or not ref.strip() for ref in decision.evidence_refs):
+            raise ValueError("evidence_refs_must_be_nonempty_strings")
+        if decision.action == "allow" and decision.human_required:
+            raise ValueError("allow_decision_cannot_require_human_review")
         flags = 0 if decision.action == "allow" else (1 << GOVERNANCE_INTERLOCK_BIT)
         unsigned = {
             "schema_version": HARDWARE_SCHEMA_VERSION,
