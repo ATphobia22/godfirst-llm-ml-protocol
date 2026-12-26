@@ -55,7 +55,7 @@ class TestServerAndCLI(unittest.TestCase):
 
         status, caps, _ = self._req("GET", "/g1p/capabilities")
         self.assertEqual(status, 200)
-        self.assertEqual(len(caps["routes"]), 30)
+        self.assertEqual(len(caps["routes"]), 31)
 
         status, report, _ = self._req("GET", "/g1p/compliance/report")
         self.assertEqual(status, 200)
@@ -133,6 +133,19 @@ class TestServerAndCLI(unittest.TestCase):
         self.assertEqual(metric["control_id"], "G1P-018")
         _, summary, _ = self._req("GET", "/g1p/faith-neutrality/outcomes?program_id=program-1")
         self.assertEqual(summary["metrics"][0]["average"], 4.0)
+
+    def test_provider_eligibility_endpoint_uses_published_objective_criteria(self) -> None:
+        criteria = ["program_eligibility", "required_credentials"]
+        _, result, _ = self._req(
+            "POST", "/g1p/faith-neutrality/eligibility",
+            {"provider": {
+                "provider_id": "provider-1", "eligible": True, "service_evidence": {},
+                "identity_metadata": {"religious_affiliation": "minority-faith"},
+                "eligibility_evidence": {key: True for key in criteria},
+            }, "required_criteria": criteria},
+        )
+        self.assertEqual(result["action"], "allow")
+        self.assertEqual(result["control_ids"], ["G1P-013"])
 
     def test_hardware_envelope_route_requires_service_authorization(self) -> None:
         payload = {
