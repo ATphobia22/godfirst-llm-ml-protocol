@@ -67,11 +67,14 @@ class ProviderRecord:
     service_evidence: Mapping[str, float]
     identity_metadata: Mapping[str, str] = field(default_factory=dict)
     eligibility_evidence: Mapping[str, bool] = field(default_factory=dict)
+    service_evidence_refs: Mapping[str, str] = field(default_factory=dict)
+    service_evidence_observed_at: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class RankingRubric:
     weights: Mapping[str, float]
+    max_evidence_age_days: int = 365
 
 
 @dataclass(frozen=True)
@@ -81,15 +84,20 @@ class RankingResult:
     requires_review: bool
     reason_code: str
     policy_version: str
+    evidence_refs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def to_policy_decision(self) -> FaithPolicyDecision:
         action = "review" if self.requires_review else ("allow" if self.order else "block")
         reason = self.reason_code if self.order or self.requires_review else "no_eligible_providers"
+        refs = tuple(
+            ref for provider_id in self.order for ref in self.evidence_refs.get(provider_id, ())
+        )
         return FaithPolicyDecision(
             action=action,
             control_ids=("G1P-016",),
             reason_code=reason,
             policy_version=self.policy_version,
+            evidence_refs=refs,
             human_required=self.requires_review,
         )
 
@@ -314,6 +322,8 @@ class FaithNeutralityEngine:
             not weights
             or any(not math.isfinite(weight) or weight < 0 for weight in weights.values())
             or not math.isclose(sum(weights.values()), 1.0, rel_tol=1e-9, abs_tol=1e-9)
+            or type(rubric.max_evidence_age_days) is not int
+            or not 1 <= rubric.max_evidence_age_days <= 3650
         ):
             result = RankingResult((), {}, True, "invalid_ranking_rubric", self.policy_version)
             self._audit("g1p_provider_ranking", "review", "G1P-013", {"reason_code": result.reason_code})
@@ -345,16 +355,40 @@ class FaithNeutralityEngine:
                 or isinstance(provider.service_evidence[feature], bool)
                 or not math.isfinite(float(provider.service_evidence[feature]))
                 or not 0.0 <= float(provider.service_evidence[feature]) <= 1.0
+                or not isinstance(provider.service_evidence_refs.get(feature), str)
+                or not provider.service_evidence_refs.get(feature, "").strip()
+                or not isinstance(provider.service_evidence_observed_at.get(feature), str)
                 for feature in weights
             ):
                 result = RankingResult((), {}, True, "missing_or_invalid_service_evidence", self.policy_version)
                 self._audit("g1p_provider_ranking", "review", "G1P-016", {"reason_code": result.reason_code})
                 return result
+            for feature in weights:
+                try:
+                    observed = datetime.fromisoformat(provider.service_evidence_observed_at[feature])
+                    if observed.tzinfo is None:
+                        raise ValueError("timezone_required")
+                    age_seconds = (datetime.now(timezone.utc) - observed.astimezone(timezone.utc)).total_seconds()
+                except (TypeError, ValueError):
+                    result = RankingResult((), {}, True, "invalid_evidence_observation_time", self.policy_version)
+                    self._audit("g1p_provider_ranking", "review", "G1P-016", {"reason_code": result.reason_code})
+                    return result
+                if age_seconds < -300 or age_seconds > rubric.max_evidence_age_days * 86400:
+                    result = RankingResult((), {}, True, "stale_or_future_service_evidence", self.policy_version)
+                    self._audit("g1p_provider_ranking", "review", "G1P-016", {"reason_code": result.reason_code})
+                    return result
             scores[provider.provider_id] = round(
                 sum(float(provider.service_evidence[feature]) * weight for feature, weight in weights.items()), 12
             )
         order = tuple(sorted(scores, key=lambda provider_id: (-scores[provider_id], provider_id)))
-        result = RankingResult(order, scores, False, "service_evidence_ranked", self.policy_version)
+        evidence_refs = {
+            provider.provider_id: tuple(provider.service_evidence_refs[feature] for feature in weights)
+            for provider in eligible
+        }
+        result = RankingResult(
+            order, scores, False, "service_evidence_ranked", self.policy_version,
+            evidence_refs=evidence_refs,
+        )
         self._audit(
             "g1p_provider_ranking", "allow", "G1P-013",
             {"reason_code": result.reason_code, "provider_count": len(order), "rubric_features": sorted(weights)},
