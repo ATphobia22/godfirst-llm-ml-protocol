@@ -33,12 +33,12 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
     def test_objective_eligibility_applies_identical_rules_without_identity_features(self) -> None:
         criteria = ["program_eligibility", "required_credentials", "service_area_coverage"]
         faith = ProviderRecord(
-            "faith", True, {},
+            "faith", {},
             identity_metadata={"religious_affiliation": "faith-based"},
             eligibility_evidence={key: True for key in criteria},
         )
         secular = ProviderRecord(
-            "secular", True, {},
+            "secular", {},
             identity_metadata={"religious_affiliation": "none"},
             eligibility_evidence={key: True for key in criteria},
         )
@@ -48,7 +48,7 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         self.assertEqual(secular_result.action, "allow")
         self.assertEqual(faith_result.reason_code, secular_result.reason_code)
         missing = self.engine.evaluate_provider_eligibility(
-            ProviderRecord("missing", True, {}), criteria
+            ProviderRecord("missing", {}), criteria
         )
         self.assertEqual(missing.action, "review")
         unsupported = self.engine.evaluate_provider_eligibility(
@@ -68,26 +68,32 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         })
         faith = ProviderRecord(
             provider_id="faith-provider",
-            eligible=True,
             service_evidence={"service_fit": 0.9, "geographic_coverage": 0.8, "capacity": 0.7,
                               "accessibility": 0.8, "quality": 0.9, "outcomes": 0.8, "freshness": 1.0},
             identity_metadata={"religious_affiliation": "minority-faith"},
+            eligibility_evidence={key: True for key in ("program_eligibility", "required_credentials", "service_area_coverage")},
         )
         secular = ProviderRecord(
             provider_id="secular-provider",
-            eligible=True,
             service_evidence=dict(faith.service_evidence),
             identity_metadata={"religious_affiliation": "none"},
+            eligibility_evidence={key: True for key in ("program_eligibility", "required_credentials", "service_area_coverage")},
         )
-        result = self.engine.rank_providers([faith, secular], rubric)
+        result = self.engine.rank_providers(
+            [faith, secular], rubric,
+            required_eligibility_criteria=["program_eligibility", "required_credentials", "service_area_coverage"],
+        )
         self.assertFalse(result.requires_review)
         self.assertEqual(result.scores["faith-provider"], result.scores["secular-provider"])
         self.assertEqual(result.order, ("faith-provider", "secular-provider"))
 
     def test_religion_as_ranking_feature_suppresses_rank_and_escalates(self) -> None:
         rubric = RankingRubric(weights={"religious_affiliation": 1.0})
-        providers = [ProviderRecord("p1", True, {"service_fit": 0.8})]
-        result = self.engine.rank_providers(providers, rubric)
+        providers = [ProviderRecord("p1", {"service_fit": 0.8})]
+        result = self.engine.rank_providers(
+            providers, rubric,
+            required_eligibility_criteria=["program_eligibility"],
+        )
         self.assertTrue(result.requires_review)
         self.assertEqual(result.order, ())
         self.assertEqual(result.reason_code, "unsupported_ranking_feature")
