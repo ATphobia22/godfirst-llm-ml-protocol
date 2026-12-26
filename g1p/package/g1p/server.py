@@ -353,6 +353,9 @@ def create_handler(
                     "requires_review": result.requires_review, "reason_code": result.reason_code,
                     "policy_version": result.policy_version,
                     "evidence_refs": {key: list(value) for key, value in result.evidence_refs.items()},
+                    "evidence_observed_at": {
+                        key: dict(value) for key, value in result.evidence_observed_at.items()
+                    },
                 })
                 return
             if path == "/g1p/faith-neutrality/consents":
