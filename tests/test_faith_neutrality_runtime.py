@@ -169,6 +169,11 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         self.assertTrue(envelope.decision_valid)
         self.assertEqual(envelope.policy_flags, 1 << 15)
         self.assertTrue(bridge.verify(envelope, last_sequence=6))
+        self.assertEqual(
+            bridge.verify_and_map(envelope, last_sequence=6),
+            {"policy_decision_valid": 1, "policy_flags": 1 << 15},
+        )
+        self.assertIsNone(bridge.verify_and_map(envelope, last_sequence=7))
         self.assertFalse(bridge.verify(envelope, last_sequence=7))
         tampered = HardwarePolicyEnvelope(
             **{**envelope.unsigned_payload(), "policy_flags": 0},
@@ -182,7 +187,12 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
             action="allow", control_ids=("G1P-017",),
             reason_code="provider_expression_preserved", policy_version="1.0.0",
         )
-        self.assertEqual(bridge.encode(allowed, sequence=1).policy_flags, 0)
+        allow_envelope = bridge.encode(allowed, sequence=1)
+        self.assertEqual(allow_envelope.policy_flags, 0)
+        self.assertEqual(
+            bridge.verify_and_map(allow_envelope, last_sequence=0),
+            {"policy_decision_valid": 1, "policy_flags": 0},
+        )
         wrong_version = FaithPolicyDecision(
             action="allow", control_ids=("G1P-017",),
             reason_code="stale_policy", policy_version="0.9.0",
