@@ -20,6 +20,7 @@ from typing import Any, Mapping, Sequence
 
 
 CONTROL_IDS = ("G1P-013", "G1P-014", "G1P-015", "G1P-016", "G1P-017", "G1P-018")
+ELIGIBILITY_CRITERIA = frozenset({"program_eligibility", "required_credentials", "service_area_coverage", "capacity_available", "minimum_quality_threshold"})
 SERVICE_FEATURES = frozenset({
     "service_fit", "geographic_coverage", "capacity", "accessibility",
     "quality", "outcomes", "freshness",
@@ -66,6 +67,7 @@ class ProviderRecord:
     eligible: bool
     service_evidence: Mapping[str, float]
     identity_metadata: Mapping[str, str] = field(default_factory=dict)
+    eligibility_evidence: Mapping[str, bool] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,7 @@ class NoticeDelivery:
     delivered: bool
     delivered_at: str | None = None
     delivered_notice_version: str | None = None
+    service_started_at: str | None = None
     delivery_stage: str = "before_service"
     exigent_circumstances: bool = False
 
@@ -132,6 +135,7 @@ class ProviderProfile:
     expression: Sequence[str] = ()
     requested_restriction: str | None = None
     restriction_basis: str | None = None
+    restriction_basis_verified: bool = False
 
 
 @dataclass(frozen=True)
@@ -208,6 +212,32 @@ class FaithNeutralityEngine:
                 reasons=[str(metadata.get("reason_code", ""))],
                 metadata=dict(metadata),
             )
+
+    def evaluate_provider_eligibility(
+        self, provider: ProviderRecord, required_criteria: Sequence[str]
+    ) -> FaithPolicyDecision:
+        """Apply the same published objective criteria without inspecting provider identity."""
+        criteria = tuple(required_criteria)
+        if not criteria or len(criteria) != len(set(criteria)) or not set(criteria).issubset(ELIGIBILITY_CRITERIA):
+            return FaithPolicyDecision(
+                "review", ("G1P-013",), "unsupported_or_duplicate_eligibility_criteria",
+                self.policy_version, human_required=True,
+            )
+        evidence = provider.eligibility_evidence
+        if any(criterion not in evidence or type(evidence[criterion]) is not bool for criterion in criteria):
+            return FaithPolicyDecision(
+                "review", ("G1P-013",), "eligibility_evidence_missing_or_invalid",
+                self.policy_version, human_required=True,
+            )
+        if not all(evidence[criterion] for criterion in criteria):
+            return FaithPolicyDecision(
+                "block", ("G1P-013",), "objective_program_eligibility_not_met",
+                self.policy_version, details={"criteria_checked": list(criteria)},
+            )
+        return FaithPolicyDecision(
+            "allow", ("G1P-013",), "objective_program_eligibility_met",
+            self.policy_version, details={"criteria_checked": list(criteria)},
+        )
 
     def rank_providers(
         self,
@@ -296,6 +326,13 @@ class FaithNeutralityEngine:
             and delivery.required_notice_version.strip()
             and delivery.delivered_notice_version == delivery.required_notice_version
         )
+        if delivered_before_service and delivery.service_started_at:
+            try:
+                delivered_time = datetime.fromisoformat(str(delivery.delivered_at)).astimezone(timezone.utc)
+                service_time = datetime.fromisoformat(delivery.service_started_at).astimezone(timezone.utc)
+                delivered_before_service = delivered_time <= service_time
+            except (TypeError, ValueError):
+                delivered_before_service = False
         if delivered_before_service:
             return FaithPolicyDecision("allow", ("G1P-018",), "required_notice_delivered", self.policy_version)
         if delivery.exigent_circumstances:
@@ -337,9 +374,11 @@ class FaithNeutralityEngine:
     def validate_provider_profile(self, profile: ProviderProfile) -> FaithPolicyDecision:
         if not profile.provider_id or not profile.display_name.strip() or not profile.mission.strip():
             return FaithPolicyDecision("review", ("G1P-017",), "provider_profile_incomplete", self.policy_version, human_required=True)
-        if profile.requested_restriction and not profile.restriction_basis:
+        if profile.requested_restriction and (
+            not profile.restriction_basis or not profile.restriction_basis_verified
+        ):
             return FaithPolicyDecision(
-                "review", ("G1P-017",), "expression_restriction_lacks_documented_basis",
+                "review", ("G1P-017",), "expression_restriction_requires_verified_basis_and_human_review",
                 self.policy_version, human_required=True,
             )
         normalized = {
