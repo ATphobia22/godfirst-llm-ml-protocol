@@ -161,6 +161,7 @@ def create_handler(
                             "POST /g1p/admt/assess",
                             "POST /g1p/conformance/verify",
                             "POST /g1p/dsar/delete",
+                            "POST /g1p/faith-neutrality/eligibility",
                             "POST /g1p/faith-neutrality/rank",
                             "POST /g1p/faith-neutrality/service",
                             "POST /g1p/faith-neutrality/notice",
@@ -283,6 +284,26 @@ def create_handler(
                     },
                 )
                 return
+            if path == "/g1p/faith-neutrality/eligibility":
+                provider_raw = body.get("provider")
+                criteria = body.get("required_criteria")
+                if not isinstance(provider_raw, dict) or not isinstance(criteria, list):
+                    self._send_json(400, {"error": "provider_object_and_required_criteria_array_required"})
+                    return
+                try:
+                    provider = ProviderRecord(
+                        provider_id=str(provider_raw.get("provider_id", "")),
+                        eligible=provider_raw.get("eligible") is True,
+                        service_evidence=provider_raw.get("service_evidence", {}),
+                        identity_metadata=provider_raw.get("identity_metadata", {}),
+                        eligibility_evidence=provider_raw.get("eligibility_evidence", {}),
+                    )
+                    result = guard.evaluate_provider_eligibility(provider, criteria)
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": "invalid_provider_eligibility_input", "detail": str(exc)})
+                    return
+                self._send_json(200, result.to_dict())
+                return
             if path == "/g1p/faith-neutrality/rank":
                 providers_raw = body.get("providers")
                 weights = body.get("weights")
@@ -340,6 +361,7 @@ def create_handler(
                             delivered=body.get("delivered") is True,
                             delivered_at=body.get("delivered_at"),
                             delivered_notice_version=body.get("delivered_notice_version"),
+                            service_started_at=body.get("service_started_at"),
                             delivery_stage=str(body.get("delivery_stage", "before_service")),
                             exigent_circumstances=body.get("exigent_circumstances") is True,
                         ),
@@ -377,6 +399,7 @@ def create_handler(
                         expression=body.get("expression", []),
                         requested_restriction=body.get("requested_restriction"),
                         restriction_basis=body.get("restriction_basis"),
+                        restriction_basis_verified=body.get("restriction_basis_verified") is True,
                     )
                     result = guard.validate_provider_profile(profile)
                 except (TypeError, ValueError) as exc:
