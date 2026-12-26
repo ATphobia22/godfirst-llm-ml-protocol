@@ -207,6 +207,7 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
             mission="Provider-authored mission", expression=["scripture statement"],
             requested_restriction="remove all religious expression",
             restriction_basis="documented award term", restriction_basis_verified=True,
+            restriction_reviewer_id="reviewer-verified-1",
         ))
         self.assertEqual(verified.action, "allow")
 
