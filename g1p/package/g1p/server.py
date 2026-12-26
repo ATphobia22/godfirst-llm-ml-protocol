@@ -302,7 +302,6 @@ def create_handler(
                 try:
                     provider = ProviderRecord(
                         provider_id=str(provider_raw.get("provider_id", "")),
-                        eligible=provider_raw.get("eligible") is True,
                         service_evidence=provider_raw.get("service_evidence", {}),
                         identity_metadata=provider_raw.get("identity_metadata", {}),
                         eligibility_evidence=provider_raw.get("eligibility_evidence", {}),
@@ -316,20 +315,26 @@ def create_handler(
             if path == "/g1p/faith-neutrality/rank":
                 providers_raw = body.get("providers")
                 weights = body.get("weights")
-                if not isinstance(providers_raw, list) or not isinstance(weights, dict):
-                    self._send_json(400, {"error": "providers_array_and_weights_object_required"})
+                eligibility_criteria = body.get("required_eligibility_criteria")
+                if (
+                    not isinstance(providers_raw, list)
+                    or not isinstance(weights, dict)
+                    or not isinstance(eligibility_criteria, list)
+                ):
+                    self._send_json(400, {"error": "providers_weights_and_required_eligibility_criteria_required"})
                     return
                 try:
                     providers = [
                         ProviderRecord(
                             provider_id=str(item["provider_id"]),
-                            eligible=item.get("eligible") is True,
                             service_evidence=item.get("service_evidence", {}),
                             identity_metadata=item.get("identity_metadata", {}),
                         )
                         for item in providers_raw if isinstance(item, dict)
                     ]
-                    result = guard.rank_providers(providers, RankingRubric(weights=weights))
+                    result = guard.rank_providers(
+                        providers, RankingRubric(weights=weights), eligibility_criteria
+                    )
                 except (KeyError, TypeError, ValueError) as exc:
                     self._send_json(400, {"error": "invalid_provider_ranking_input", "detail": str(exc)})
                     return
