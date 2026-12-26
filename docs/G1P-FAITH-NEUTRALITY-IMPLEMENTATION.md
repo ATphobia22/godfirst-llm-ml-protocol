@@ -1,7 +1,7 @@
 # G1P faith-neutrality implementation plan
 
 **Source:** `godfirst-standard-foundation.zip` (STANDARD.md, IMPLEMENTATION_PLAN.md, CONFORMANCE_TEMPLATE.md), extended with the verified DOJ references listed in [the legal crosswalk](DOJ-FBCI-AND-G1P-CROSSWALK.md).  
-**Status (2026-12-26):** Runtime controls G1P-013 through G1P-018 are implemented in software PR [#4](https://github.com/ATphobia22/godfirst-llm-ml-protocol/pull/4); the signed decision handoff to the fixed Verilog gate is implemented in hardware PR [#5](https://github.com/ATphobia22/G1P-GLP/pull/5). Both PRs are open and their current CI runs pass. The status below distinguishes implemented backend controls from remaining deployment, user-interface, independent-review, and program-specific legal configuration work.
+**Status (2026-12-26):** Runtime controls G1P-013 through G1P-018 are merged to software `main` at `c267b66d8074d994827c8f8d78f1521786bcc43f`; the signed decision handoff to the fixed Verilog gate is merged to hardware `main` at `437171ada122eddad0dd5d57c632244d242e1fbd`. Software post-merge CI passed across Python 3.10, 3.11, and 3.12, including the full test, strict evaluation, conformance, regulatory-report, demo, and Docker-build stages. Hardware PR-head CI passed against the merged software commit; the hardware post-merge `main` workflow is undergoing its final verification. The status below distinguishes implemented backend controls from remaining deployment, user-interface, independent-review, and program-specific legal configuration work.
 
 ## P0 — Protect beneficiary access and prevent discriminatory decisions
 
