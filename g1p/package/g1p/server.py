@@ -21,6 +21,7 @@ from .normalization import hash_user_id
 from .privacy import ConsentRequest
 from .regulatory import REGULATORY_CROSSWALK
 from .version import __version__
+from .faith_neutrality import (FaithPolicyDecision, FundingContext, HardwareDecisionBridge, NoticeDelivery, ProviderProfile, ProviderRecord, RankingRubric, ServiceRequest)
 
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 
@@ -160,6 +161,13 @@ def create_handler(
                             "POST /g1p/admt/assess",
                             "POST /g1p/conformance/verify",
                             "POST /g1p/dsar/delete",
+                            "POST /g1p/faith-neutrality/rank",
+                            "POST /g1p/faith-neutrality/service",
+                            "POST /g1p/faith-neutrality/notice",
+                            "POST /g1p/faith-neutrality/provider-profile",
+                            "POST /g1p/faith-neutrality/complaints",
+                            "POST /g1p/faith-neutrality/appeals",
+                            "POST /g1p/hardware/envelope",
                         ],
                     },
                 )
@@ -261,6 +269,149 @@ def create_handler(
                         "regulation": dec.regulation,
                     },
                 )
+                return
+            if path == "/g1p/faith-neutrality/rank":
+                providers_raw = body.get("providers")
+                weights = body.get("weights")
+                if not isinstance(providers_raw, list) or not isinstance(weights, dict):
+                    self._send_json(400, {"error": "providers_array_and_weights_object_required"})
+                    return
+                try:
+                    providers = [
+                        ProviderRecord(
+                            provider_id=str(item["provider_id"]),
+                            eligible=item.get("eligible") is True,
+                            service_evidence=item.get("service_evidence", {}),
+                            identity_metadata=item.get("identity_metadata", {}),
+                        )
+                        for item in providers_raw if isinstance(item, dict)
+                    ]
+                    result = guard.rank_providers(providers, RankingRubric(weights=weights))
+                except (KeyError, TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": "invalid_provider_ranking_input", "detail": str(exc)})
+                    return
+                self._send_json(200, {
+                    "order": list(result.order), "scores": dict(result.scores),
+                    "requires_review": result.requires_review, "reason_code": result.reason_code,
+                    "policy_version": result.policy_version,
+                })
+                return
+            if path == "/g1p/faith-neutrality/service":
+                try:
+                    result = guard.evaluate_beneficiary_service(ServiceRequest(
+                        beneficiary_id=str(body.get("beneficiary_id", "")),
+                        service_id=str(body.get("service_id", "")),
+                        eligible=body.get("eligible") is True,
+                        devotional_content_id=body.get("devotional_content_id"),
+                        devotional_opt_in=body.get("devotional_opt_in") is True,
+                    ))
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, {
+                    "baseline_access": result.baseline_access,
+                    "devotional_access": result.devotional_access,
+                    "control_ids": list(result.control_ids), "reason_code": result.reason_code,
+                    "policy_version": result.policy_version,
+                })
+                return
+            if path == "/g1p/faith-neutrality/notice":
+                try:
+                    result = guard.evaluate_funding_notice(
+                        FundingContext(
+                            direct_doj_assistance=body.get("direct_doj_assistance") is True,
+                            part38_applicable=body.get("part38_applicable") is True,
+                        ),
+                        NoticeDelivery(
+                            required_notice_version=str(body.get("required_notice_version", "")),
+                            delivered=body.get("delivered") is True,
+                            delivered_at=body.get("delivered_at"),
+                            delivery_stage=str(body.get("delivery_stage", "before_service")),
+                            exigent_circumstances=body.get("exigent_circumstances") is True,
+                        ),
+                    )
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, result.to_dict())
+                return
+            if path == "/g1p/faith-neutrality/provider-profile":
+                try:
+                    profile = ProviderProfile(
+                        provider_id=str(body.get("provider_id", "")),
+                        display_name=str(body.get("display_name", "")),
+                        mission=str(body.get("mission", "")),
+                        expression=body.get("expression", []),
+                        requested_restriction=body.get("requested_restriction"),
+                        restriction_basis=body.get("restriction_basis"),
+                    )
+                    result = guard.validate_provider_profile(profile)
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(200, result.to_dict())
+                return
+            if path == "/g1p/faith-neutrality/complaints":
+                try:
+                    receipt = guard.submit_beneficiary_complaint(
+                        beneficiary_id=str(body.get("beneficiary_id", "")),
+                        program_id=str(body.get("program_id", "")),
+                        category=str(body.get("category", "")),
+                        description=str(body.get("description", "")),
+                        contact_route=str(body.get("contact_route", "")),
+                    )
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(201, {
+                    "case_id": receipt.case_id, "control_id": receipt.control_id,
+                    "status": receipt.status, "created_at": receipt.created_at,
+                })
+                return
+            if path == "/g1p/faith-neutrality/appeals":
+                try:
+                    receipt = guard.submit_provider_appeal(
+                        provider_id=str(body.get("provider_id", "")),
+                        decision_id=str(body.get("decision_id", "")),
+                        reason=str(body.get("reason", "")),
+                    )
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(201, {
+                    "case_id": receipt.case_id, "control_id": receipt.control_id,
+                    "status": receipt.status, "created_at": receipt.created_at,
+                })
+                return
+            if path == "/g1p/hardware/envelope":
+                expected_token = os.getenv("G1P_HARDWARE_API_TOKEN", "")
+                supplied_header = self.headers.get("Authorization", "")
+                supplied_token = supplied_header[7:].strip() if supplied_header.startswith("Bearer ") else ""
+                if not expected_token or not hmac.compare_digest(supplied_token, expected_token):
+                    self._send_json(403, {"error": "hardware_signing_authorization_failed"})
+                    return
+                signing_key = os.getenv("G1P_HARDWARE_SIGNING_KEY", "").encode("utf-8")
+                try:
+                    decision_raw = body.get("decision")
+                    if not isinstance(decision_raw, dict):
+                        raise ValueError("decision_object_required")
+                    decision = FaithPolicyDecision(
+                        action=str(decision_raw.get("action", "")),
+                        control_ids=tuple(decision_raw.get("control_ids", [])),
+                        reason_code=str(decision_raw.get("reason_code", "")),
+                        policy_version=str(decision_raw.get("policy_version", "")),
+                        trace_id=str(decision_raw.get("trace_id") or ""),
+                        evidence_refs=tuple(decision_raw.get("evidence_refs", [])),
+                        human_required=decision_raw.get("human_required") is True,
+                    )
+                    bridge = HardwareDecisionBridge(
+                        signing_key, policy_version=str(guard.manifest.get("policy_version", __version__))
+                    )
+                    envelope = bridge.encode(decision, sequence=int(body.get("sequence", 0)))
+                except (TypeError, ValueError) as exc:
+                    self._send_json(400, {"error": "hardware_envelope_rejected", "detail": str(exc)})
+                    return
+                self._send_json(200, envelope.to_dict())
                 return
             if path == "/g1p/transparency/mark":
                 res = guard.mark_transparency(
