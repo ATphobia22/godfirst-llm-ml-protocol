@@ -499,8 +499,7 @@ class HardwarePolicyEnvelope:
     def to_dict(self) -> dict[str, Any]:
         return {**self.unsigned_payload(), "signature": self.signature}
 
-    def rtl_inputs(self) -> dict[str, int]:
-        """Return the two fixed RTL handshake inputs after signature verification."""
+    def _rtl_inputs(self) -> dict[str, int]:
         return {
             "policy_decision_valid": int(self.decision_valid),
             "policy_flags": self.policy_flags,
@@ -549,7 +548,9 @@ class HardwareDecisionBridge:
         signature = hmac.new(self._key, _canonical_json(unsigned), hashlib.sha256).hexdigest()
         return HardwarePolicyEnvelope(**unsigned, signature=signature)
 
-    def verify(self, envelope: HardwarePolicyEnvelope, *, last_sequence: int) -> bool:
+    def verify(
+        self, envelope: HardwarePolicyEnvelope, *, last_sequence: int, max_age_seconds: float = 30.0
+    ) -> bool:
         if (
             envelope.schema_version != HARDWARE_SCHEMA_VERSION
             or envelope.policy_version != self.policy_version
@@ -557,13 +558,28 @@ class HardwareDecisionBridge:
             or envelope.sequence <= last_sequence
             or envelope.decision not in {"allow", "block", "review"}
             or not 0 <= envelope.policy_flags <= 0xFFFF
+            or envelope.policy_flags != (0 if envelope.decision == "allow" else (1 << GOVERNANCE_INTERLOCK_BIT))
+            or (envelope.decision == "review" and not envelope.human_required)
+            or not envelope.trace_id.strip()
+            or max_age_seconds <= 0
         ):
+            return False
+        try:
+            created = datetime.fromisoformat(envelope.created_at)
+            if created.tzinfo is None:
+                return False
+            age = (datetime.now(timezone.utc) - created.astimezone(timezone.utc)).total_seconds()
+        except (TypeError, ValueError):
+            return False
+        if age < -5.0 or age > max_age_seconds:
             return False
         expected = hmac.new(self._key, _canonical_json(envelope.unsigned_payload()), hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, envelope.signature)
 
-    def verify_and_map(self, envelope: HardwarePolicyEnvelope, *, last_sequence: int) -> dict[str, int] | None:
-        """Authenticate, version-check, and anti-replay-check before exposing RTL pins."""
-        if not self.verify(envelope, last_sequence=last_sequence):
+    def verify_and_map(
+        self, envelope: HardwarePolicyEnvelope, *, last_sequence: int, max_age_seconds: float = 30.0
+    ) -> dict[str, int] | None:
+        """Authenticate, freshness-check, and anti-replay-check before exposing RTL pins."""
+        if not self.verify(envelope, last_sequence=last_sequence, max_age_seconds=max_age_seconds):
             return None
-        return envelope.rtl_inputs()
+        return envelope._rtl_inputs()
