@@ -64,7 +64,6 @@ class FaithPolicyDecision:
 @dataclass(frozen=True)
 class ProviderRecord:
     provider_id: str
-    eligible: bool
     service_evidence: Mapping[str, float]
     identity_metadata: Mapping[str, str] = field(default_factory=dict)
     eligibility_evidence: Mapping[str, bool] = field(default_factory=dict)
@@ -257,8 +256,9 @@ class FaithNeutralityEngine:
         self,
         providers: Sequence[ProviderRecord],
         rubric: RankingRubric,
+        required_eligibility_criteria: Sequence[str],
     ) -> RankingResult:
-        """Rank only on published service evidence; identity fields are never read."""
+        """Rank only providers passing the same objective criteria and service-evidence rubric."""
         feature_names = set(rubric.weights)
         if not feature_names or not feature_names.issubset(SERVICE_FEATURES):
             result = RankingResult((), {}, True, "unsupported_ranking_feature", self.policy_version)
@@ -277,12 +277,24 @@ class FaithNeutralityEngine:
             self._audit("g1p_provider_ranking", "review", "G1P-013", {"reason_code": result.reason_code})
             return result
 
-        eligible = [provider for provider in providers if provider.eligible]
+        eligible: list[ProviderRecord] = []
+        for provider in providers:
+            eligibility = self.evaluate_provider_eligibility(provider, required_eligibility_criteria)
+            if eligibility.action == "review":
+                result = RankingResult((), {}, True, "provider_eligibility_requires_review", self.policy_version)
+                self._audit("g1p_provider_ranking", "review", "G1P-013", {
+                    "reason_code": result.reason_code, "provider_id": provider.provider_id,
+                })
+                return result
+            if eligibility.action == "allow":
+                eligible.append(provider)
+
         scores: dict[str, float] = {}
         for provider in eligible:
             if not provider.provider_id or any(
                 feature not in provider.service_evidence
                 or not isinstance(provider.service_evidence[feature], (int, float))
+                or isinstance(provider.service_evidence[feature], bool)
                 or not math.isfinite(float(provider.service_evidence[feature]))
                 or not 0.0 <= float(provider.service_evidence[feature]) <= 1.0
                 for feature in weights
