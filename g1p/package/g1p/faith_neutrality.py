@@ -236,6 +236,11 @@ class FaithNeutralityEngine:
                 "review", ("G1P-013",), "unsupported_or_duplicate_eligibility_criteria",
                 self.policy_version, human_required=True,
             ))
+        if not provider.provider_id.strip():
+            return self._audit_decision("g1p_provider_eligibility", FaithPolicyDecision(
+                "review", ("G1P-013",), "provider_id_missing",
+                self.policy_version, human_required=True,
+            ))
         evidence = provider.eligibility_evidence
         if any(criterion not in evidence or type(evidence[criterion]) is not bool for criterion in criteria):
             return self._audit_decision("g1p_provider_eligibility", FaithPolicyDecision(
@@ -275,6 +280,12 @@ class FaithNeutralityEngine:
         ):
             result = RankingResult((), {}, True, "invalid_ranking_rubric", self.policy_version)
             self._audit("g1p_provider_ranking", "review", "G1P-013", {"reason_code": result.reason_code})
+            return result
+
+        provider_ids = [provider.provider_id for provider in providers]
+        if any(not provider_id.strip() for provider_id in provider_ids) or len(provider_ids) != len(set(provider_ids)):
+            result = RankingResult((), {}, True, "provider_ids_missing_or_duplicated", self.policy_version)
+            self._audit("g1p_provider_ranking", "review", "G1P-016", {"reason_code": result.reason_code})
             return result
 
         eligible: list[ProviderRecord] = []
@@ -398,7 +409,13 @@ class FaithNeutralityEngine:
         return FaithPolicyDecision("allow", ("G1P-015",), "voluntary_separate_activity_allowed", self.policy_version)
 
     def validate_provider_profile(self, profile: ProviderProfile) -> FaithPolicyDecision:
-        if not profile.provider_id or not profile.display_name.strip() or not profile.mission.strip():
+        if (
+            not profile.provider_id
+            or not profile.display_name.strip()
+            or not profile.mission.strip()
+            or isinstance(profile.expression, (str, bytes))
+            or any(not isinstance(item, str) or not item.strip() for item in profile.expression)
+        ):
             return FaithPolicyDecision("review", ("G1P-017",), "provider_profile_incomplete", self.policy_version, human_required=True)
         if profile.requested_restriction and (
             not profile.restriction_basis or not profile.restriction_basis_verified
@@ -474,10 +491,10 @@ class FaithNeutralityEngine:
         if type(reviewer_conflict) is not bool:
             raise ValueError("reviewer_conflict_attestation_required")
         if reviewer_conflict:
-            return FaithPolicyDecision(
+            return self._audit_decision("g1p_case_resolution", FaithPolicyDecision(
                 "review", ("G1P-018",), "conflicted_reviewer_cannot_resolve_case",
                 self.policy_version, human_required=True,
-            )
+            ))
         with closing(self._connect()) as connection, connection:
             exists = connection.execute("SELECT 1 FROM cases WHERE case_id = ?", (case_id,)).fetchone()
             if exists is None:
@@ -489,9 +506,9 @@ class FaithNeutralityEngine:
             connection.execute("UPDATE cases SET status = 'resolved' WHERE case_id = ?", (case_id,))
         self._audit(
             "g1p_case_resolved", "allow", "G1P-018",
-            {"case_id": case_id, "reviewer_ref": reviewer_id, "resolution": resolution},
+            {"case_id": case_id, "reviewer_ref": reviewer_id, "reason_code": "case_resolution_recorded"},
         )
-        return FaithPolicyDecision("allow", ("G1P-018",), "case_resolved_by_unconflicted_reviewer", self.policy_version)
+        return self._audit_decision("g1p_case_resolution", FaithPolicyDecision("allow", ("G1P-018",), "case_resolved_by_unconflicted_reviewer", self.policy_version))
 
     def record_outcome_metric(
         self, *, program_id: str, service_id: str, metric_name: str,
