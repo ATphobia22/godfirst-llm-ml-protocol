@@ -168,6 +168,9 @@ class Guardrail:
     def evaluate_consent(self, req: ConsentRequest, *, user_id: str | None = None) -> ConsentDecision:
         return self._wrapper.evaluate_consent(req, user_id=user_id)
 
+    def evaluate_provider_eligibility(self, provider: ProviderRecord, required_criteria: list[str]):
+        return self.faith_neutrality.evaluate_provider_eligibility(provider, required_criteria)
+
     def rank_providers(self, providers: list[ProviderRecord], rubric: RankingRubric):
         return self.faith_neutrality.rank_providers(providers, rubric)
 
