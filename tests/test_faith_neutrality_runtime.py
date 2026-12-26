@@ -6,6 +6,7 @@ from pathlib import Path
 
 from g1p.faith_neutrality import (
     FaithNeutralityEngine,
+    DevotionalActivity,
     FaithPolicyDecision,
     HardwareDecisionBridge,
     HardwarePolicyEnvelope,
@@ -99,11 +100,47 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
             funding, NoticeDelivery(required_notice_version="part38-v1", delivered=False, exigent_circumstances=True)
         )
         self.assertEqual(exigent.action, "review")
-        indirect = self.engine.evaluate_notice(
-            FundingContext(direct_doj_assistance=False, part38_applicable=True),
+        out_of_scope = self.engine.evaluate_notice(
+            FundingContext(direct_doj_assistance=False, part38_applicable=False),
             NoticeDelivery(required_notice_version="part38-v1", delivered=False),
         )
-        self.assertEqual(indirect.action, "allow")
+        self.assertEqual(out_of_scope.action, "allow")
+
+    def test_direct_funding_requires_voluntary_separate_religious_activity(self) -> None:
+        funding = FundingContext(direct_doj_assistance=True, part38_applicable=True)
+        funded = self.engine.evaluate_devotional_activity(
+            funding, DevotionalActivity(True, True, True, True)
+        )
+        self.assertEqual(funded.action, "block")
+        not_separate = self.engine.evaluate_devotional_activity(
+            funding, DevotionalActivity(True, False, False, True)
+        )
+        self.assertEqual(not_separate.action, "block")
+        involuntary = self.engine.evaluate_devotional_activity(
+            FundingContext(False, False), DevotionalActivity(True, False, True, False)
+        )
+        self.assertEqual(involuntary.action, "block")
+        separate = self.engine.evaluate_devotional_activity(
+            funding, DevotionalActivity(True, False, True, True)
+        )
+        self.assertEqual(separate.action, "allow")
+
+    def test_notice_requires_exact_approved_version_and_delivery_evidence(self) -> None:
+        funding = FundingContext(direct_doj_assistance=True, part38_applicable=True)
+        correct = self.engine.evaluate_notice(
+            funding, NoticeDelivery(
+                required_notice_version="part38-v1", delivered=True,
+                delivered_at="2026-12-26T10:00:00Z", delivered_notice_version="part38-v1",
+            )
+        )
+        wrong_version = self.engine.evaluate_notice(
+            funding, NoticeDelivery(
+                required_notice_version="part38-v1", delivered=True,
+                delivered_at="2026-12-26T10:00:00Z", delivered_notice_version="part38-v0",
+            )
+        )
+        self.assertEqual(correct.action, "allow")
+        self.assertEqual(wrong_version.action, "block")
 
     def test_provider_profile_preserves_attributed_expression_and_requires_evidence_for_restrictions(self) -> None:
         profile = ProviderProfile(
@@ -167,6 +204,25 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         self.assertTrue(self.engine.case_exists(appeal.case_id))
         self.assertEqual(complaint.control_id, "G1P-018")
         self.assertEqual(appeal.control_id, "G1P-016")
+        conflicted = self.engine.resolve_case(
+            case_id=complaint.case_id, reviewer_id="reviewer-1",
+            resolution="resolved", reviewer_conflict=True,
+        )
+        self.assertEqual(conflicted.action, "review")
+        resolved = self.engine.resolve_case(
+            case_id=complaint.case_id, reviewer_id="reviewer-2",
+            resolution="baseline access restored", reviewer_conflict=False,
+        )
+        self.assertEqual(resolved.action, "allow")
+        metric_id = self.engine.record_outcome_metric(
+            program_id="program-1", service_id="housing-navigation",
+            metric_name="successful_referrals", metric_value=12,
+            source_ref="outcomes:2026-q4",
+        )
+        self.assertTrue(metric_id)
+        summary = self.engine.outcome_summary("program-1")
+        self.assertEqual(summary["metrics"][0]["count"], 1)
+        self.assertEqual(summary["metrics"][0]["average"], 12.0)
 
 
 if __name__ == "__main__":
