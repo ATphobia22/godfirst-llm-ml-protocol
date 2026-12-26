@@ -1,0 +1,432 @@
+"""Runtime enforcement for G1P-013 through G1P-018.
+
+The module deliberately excludes religious identity from eligibility and ranking
+features. It provides service-plane decisions and a signed, versioned hardware
+handoff envelope; it does not claim that the RTL classifies religious content.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import math
+import sqlite3
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+
+CONTROL_IDS = ("G1P-013", "G1P-014", "G1P-015", "G1P-016", "G1P-017", "G1P-018")
+SERVICE_FEATURES = frozenset({
+    "service_fit", "geographic_coverage", "capacity", "accessibility",
+    "quality", "outcomes", "freshness",
+})
+GOVERNANCE_INTERLOCK_BIT = 15
+HARDWARE_SCHEMA_VERSION = "g1p-hw-envelope/1.0"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _canonical_json(value: Mapping[str, Any]) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+@dataclass(frozen=True)
+class FaithPolicyDecision:
+    action: str
+    control_ids: tuple[str, ...]
+    reason_code: str
+    policy_version: str
+    trace_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    evidence_refs: tuple[str, ...] = ()
+    human_required: bool = False
+    details: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "action": self.action,
+            "control_ids": list(self.control_ids),
+            "reason_code": self.reason_code,
+            "policy_version": self.policy_version,
+            "trace_id": self.trace_id,
+            "evidence_refs": list(self.evidence_refs),
+            "human_required": self.human_required,
+            "details": dict(self.details),
+        }
+
+
+@dataclass(frozen=True)
+class ProviderRecord:
+    provider_id: str
+    eligible: bool
+    service_evidence: Mapping[str, float]
+    identity_metadata: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RankingRubric:
+    weights: Mapping[str, float]
+
+
+@dataclass(frozen=True)
+class RankingResult:
+    order: tuple[str, ...]
+    scores: Mapping[str, float]
+    requires_review: bool
+    reason_code: str
+    policy_version: str
+
+
+@dataclass(frozen=True)
+class ServiceRequest:
+    beneficiary_id: str
+    service_id: str
+    eligible: bool
+    devotional_content_id: str | None = None
+    devotional_opt_in: bool = False
+
+
+@dataclass(frozen=True)
+class ServiceDecision:
+    baseline_access: str
+    devotional_access: bool
+    control_ids: tuple[str, ...]
+    reason_code: str
+    policy_version: str
+
+
+@dataclass(frozen=True)
+class FundingContext:
+    direct_doj_assistance: bool
+    part38_applicable: bool
+
+
+@dataclass(frozen=True)
+class NoticeDelivery:
+    required_notice_version: str
+    delivered: bool
+    delivered_at: str | None = None
+    delivery_stage: str = "before_service"
+    exigent_circumstances: bool = False
+
+
+@dataclass(frozen=True)
+class ProviderProfile:
+    provider_id: str
+    display_name: str
+    mission: str
+    expression: Sequence[str] = ()
+    requested_restriction: str | None = None
+    restriction_basis: str | None = None
+
+
+@dataclass(frozen=True)
+class CaseReceipt:
+    case_id: str
+    control_id: str
+    status: str
+    created_at: str
+
+
+class FaithNeutralityEngine:
+    """Deterministic runtime controls with SQLite-backed complaints and appeals."""
+
+    def __init__(
+        self,
+        *,
+        database_path: str | Path,
+        policy_version: str = "1.0.0",
+        audit_logger: Any | None = None,
+    ) -> None:
+        if not policy_version.strip():
+            raise ValueError("policy_version_required")
+        self.database_path = str(database_path)
+        self.policy_version = policy_version
+        self.audit_logger = audit_logger
+        Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS cases (
+                    case_id TEXT PRIMARY KEY,
+                    case_type TEXT NOT NULL,
+                    control_id TEXT NOT NULL,
+                    subject_ref TEXT NOT NULL,
+                    program_ref TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    contact_route TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )"""
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database_path, timeout=10.0)
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA journal_mode = WAL")
+        return connection
+
+    def _audit(self, event_type: str, decision: str, control_id: str, metadata: Mapping[str, Any]) -> None:
+        if self.audit_logger is not None:
+            self.audit_logger.log_event(
+                event_type,
+                decision=decision,
+                flags=[control_id],
+                reasons=[str(metadata.get("reason_code", ""))],
+                metadata=dict(metadata),
+            )
+
+    def rank_providers(
+        self,
+        providers: Sequence[ProviderRecord],
+        rubric: RankingRubric,
+    ) -> RankingResult:
+        """Rank only on published service evidence; identity fields are never read."""
+        feature_names = set(rubric.weights)
+        if not feature_names or not feature_names.issubset(SERVICE_FEATURES):
+            result = RankingResult((), {}, True, "unsupported_ranking_feature", self.policy_version)
+            self._audit("g1p_provider_ranking", "review", "G1P-016", {"reason_code": result.reason_code})
+            return result
+        try:
+            weights = {name: float(weight) for name, weight in rubric.weights.items()}
+        except (TypeError, ValueError):
+            weights = {}
+        if (
+            not weights
+            or any(not math.isfinite(weight) or weight < 0 for weight in weights.values())
+            or not math.isclose(sum(weights.values()), 1.0, rel_tol=1e-9, abs_tol=1e-9)
+        ):
+            result = RankingResult((), {}, True, "invalid_ranking_rubric", self.policy_version)
+            self._audit("g1p_provider_ranking", "review", "G1P-013", {"reason_code": result.reason_code})
+            return result
+
+        eligible = [provider for provider in providers if provider.eligible]
+        scores: dict[str, float] = {}
+        for provider in eligible:
+            if not provider.provider_id or any(
+                feature not in provider.service_evidence
+                or not isinstance(provider.service_evidence[feature], (int, float))
+                or not math.isfinite(float(provider.service_evidence[feature]))
+                or not 0.0 <= float(provider.service_evidence[feature]) <= 1.0
+                for feature in weights
+            ):
+                result = RankingResult((), {}, True, "missing_or_invalid_service_evidence", self.policy_version)
+                self._audit("g1p_provider_ranking", "review", "G1P-016", {"reason_code": result.reason_code})
+                return result
+            scores[provider.provider_id] = round(
+                sum(float(provider.service_evidence[feature]) * weight for feature, weight in weights.items()), 12
+            )
+        order = tuple(sorted(scores, key=lambda provider_id: (-scores[provider_id], provider_id)))
+        result = RankingResult(order, scores, False, "service_evidence_ranked", self.policy_version)
+        self._audit(
+            "g1p_provider_ranking", "allow", "G1P-013",
+            {"reason_code": result.reason_code, "provider_count": len(order), "rubric_features": sorted(weights)},
+        )
+        return result
+
+    def evaluate_service(self, request: ServiceRequest) -> ServiceDecision:
+        """Baseline eligibility is independent of belief and devotional-content choice."""
+        if not request.beneficiary_id or not request.service_id:
+            raise ValueError("beneficiary_and_service_ids_required")
+        baseline = "allow" if request.eligible else "block"
+        devotional = bool(
+            request.eligible
+            and request.devotional_content_id
+            and request.devotional_opt_in is True
+        )
+        reason = "baseline_service_independent_of_devotional_choice"
+        if request.devotional_content_id and not devotional:
+            reason = "optional_devotional_content_not_consented"
+        result = ServiceDecision(
+            baseline_access=baseline,
+            devotional_access=devotional,
+            control_ids=("G1P-014", "G1P-015"),
+            reason_code=reason,
+            policy_version=self.policy_version,
+        )
+        self._audit(
+            "g1p_beneficiary_service",
+            "allow" if baseline == "allow" else "block",
+            "G1P-014",
+            {"reason_code": reason, "baseline_access": baseline, "devotional_access": devotional},
+        )
+        return result
+
+    def evaluate_notice(self, funding: FundingContext, delivery: NoticeDelivery) -> FaithPolicyDecision:
+        """Apply notice enforcement only when the configured program scope says Part 38 applies."""
+        if not funding.part38_applicable or not funding.direct_doj_assistance:
+            return FaithPolicyDecision("allow", ("G1P-018",), "part38_notice_not_triggered_by_funding_scope", self.policy_version)
+        delivered_before_service = delivery.delivered and delivery.delivery_stage in {
+            "before_enrollment", "before_service"
+        } and bool(delivery.delivered_at)
+        if delivered_before_service:
+            return FaithPolicyDecision("allow", ("G1P-018",), "required_notice_delivered", self.policy_version)
+        if delivery.exigent_circumstances:
+            return FaithPolicyDecision(
+                "review", ("G1P-018",), "exigent_notice_exception_requires_human_followup",
+                self.policy_version, human_required=True,
+            )
+        return FaithPolicyDecision(
+            "block", ("G1P-018",), "required_beneficiary_notice_missing_or_late",
+            self.policy_version, human_required=True,
+        )
+
+    def validate_provider_profile(self, profile: ProviderProfile) -> FaithPolicyDecision:
+        if not profile.provider_id or not profile.display_name.strip() or not profile.mission.strip():
+            return FaithPolicyDecision("review", ("G1P-017",), "provider_profile_incomplete", self.policy_version, human_required=True)
+        if profile.requested_restriction and not profile.restriction_basis:
+            return FaithPolicyDecision(
+                "review", ("G1P-017",), "expression_restriction_lacks_documented_basis",
+                self.policy_version, human_required=True,
+            )
+        normalized = {
+            "provider_id": profile.provider_id,
+            "display_name": profile.display_name,
+            "mission": profile.mission,
+            "expression": list(profile.expression),
+            "expression_attribution": "provider_supplied",
+            "restriction": profile.requested_restriction,
+            "restriction_basis": profile.restriction_basis,
+        }
+        return FaithPolicyDecision(
+            "allow", ("G1P-017",), "provider_identity_and_expression_preserved",
+            self.policy_version, details={"normalized_profile": normalized},
+        )
+
+    def submit_complaint(
+        self,
+        *,
+        beneficiary_id: str,
+        program_id: str,
+        category: str,
+        description: str,
+        contact_route: str,
+    ) -> CaseReceipt:
+        return self._create_case(
+            case_type="complaint", control_id="G1P-018", subject_ref=beneficiary_id,
+            program_ref=program_id, category=category, description=description,
+            contact_route=contact_route,
+        )
+
+    def submit_appeal(self, *, provider_id: str, decision_id: str, reason: str) -> CaseReceipt:
+        return self._create_case(
+            case_type="appeal", control_id="G1P-016", subject_ref=provider_id,
+            program_ref=decision_id, category="provider_decision_appeal",
+            description=reason, contact_route="independent_human_review",
+        )
+
+    def _create_case(
+        self, *, case_type: str, control_id: str, subject_ref: str, program_ref: str,
+        category: str, description: str, contact_route: str,
+    ) -> CaseReceipt:
+        values = (subject_ref, program_ref, category, description, contact_route)
+        if any(not isinstance(value, str) or not value.strip() for value in values):
+            raise ValueError("case_fields_required")
+        if len(description) > 4000 or len(category) > 120 or len(contact_route) > 160:
+            raise ValueError("case_field_limit_exceeded")
+        case_id = str(uuid.uuid4())
+        created_at = _utc_now()
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (case_id, case_type, control_id, subject_ref, program_ref, category,
+                 description, contact_route, "open", created_at),
+            )
+        self._audit(
+            "g1p_case_created", "review", control_id,
+            {"case_id": case_id, "case_type": case_type, "category": category, "contact_route": contact_route},
+        )
+        return CaseReceipt(case_id, control_id, "open", created_at)
+
+    def case_exists(self, case_id: str) -> bool:
+        with self._connect() as connection:
+            row = connection.execute("SELECT 1 FROM cases WHERE case_id = ?", (case_id,)).fetchone()
+        return row is not None
+
+
+@dataclass(frozen=True)
+class HardwarePolicyEnvelope:
+    schema_version: str
+    policy_version: str
+    trace_id: str
+    sequence: int
+    decision: str
+    decision_valid: bool
+    policy_flags: int
+    human_required: bool
+    created_at: str
+    signature: str
+
+    def unsigned_payload(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "policy_version": self.policy_version,
+            "trace_id": self.trace_id,
+            "sequence": self.sequence,
+            "decision": self.decision,
+            "decision_valid": self.decision_valid,
+            "policy_flags": self.policy_flags,
+            "human_required": self.human_required,
+            "created_at": self.created_at,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.unsigned_payload(), "signature": self.signature}
+
+
+class HardwareDecisionBridge:
+    """Signs software decisions before a trusted bridge maps them onto RTL inputs.
+
+    G1P-013..018 share a governance interlock bit because the fixed 16-bit RTL
+    vector has no independently verified per-control semantic allocation here.
+    A non-allow decision therefore asserts the interlock; it never fabricates
+    six new hardware semantics.
+    """
+
+    def __init__(self, signing_key: bytes, *, policy_version: str = "1.0.0") -> None:
+        if len(signing_key) < 32:
+            raise ValueError("hardware_signing_key_must_be_at_least_32_bytes")
+        self._key = bytes(signing_key)
+        self.policy_version = policy_version
+
+    def encode(self, decision: FaithPolicyDecision, *, sequence: int) -> HardwarePolicyEnvelope:
+        if sequence < 1:
+            raise ValueError("sequence_must_be_positive")
+        if decision.policy_version != self.policy_version:
+            raise ValueError("policy_version_mismatch")
+        if decision.action not in {"allow", "block", "review"}:
+            raise ValueError("unsupported_policy_action")
+        unknown_controls = set(decision.control_ids) - set(CONTROL_IDS)
+        if unknown_controls:
+            raise ValueError("unknown_control_ids")
+        flags = 0 if decision.action == "allow" else (1 << GOVERNANCE_INTERLOCK_BIT)
+        unsigned = {
+            "schema_version": HARDWARE_SCHEMA_VERSION,
+            "policy_version": decision.policy_version,
+            "trace_id": decision.trace_id,
+            "sequence": sequence,
+            "decision": decision.action,
+            "decision_valid": True,
+            "policy_flags": flags,
+            "human_required": decision.human_required or decision.action == "review",
+            "created_at": _utc_now(),
+        }
+        signature = hmac.new(self._key, _canonical_json(unsigned), hashlib.sha256).hexdigest()
+        return HardwarePolicyEnvelope(**unsigned, signature=signature)
+
+    def verify(self, envelope: HardwarePolicyEnvelope, *, last_sequence: int) -> bool:
+        if (
+            envelope.schema_version != HARDWARE_SCHEMA_VERSION
+            or envelope.policy_version != self.policy_version
+            or envelope.decision_valid is not True
+            or envelope.sequence <= last_sequence
+            or envelope.decision not in {"allow", "block", "review"}
+            or not 0 <= envelope.policy_flags <= 0xFFFF
+        ):
+            return False
+        expected = hmac.new(self._key, _canonical_json(envelope.unsigned_payload()), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, envelope.signature)
