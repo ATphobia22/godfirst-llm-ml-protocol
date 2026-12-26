@@ -171,8 +171,13 @@ class Guardrail:
     def evaluate_provider_eligibility(self, provider: ProviderRecord, required_criteria: list[str]):
         return self.faith_neutrality.evaluate_provider_eligibility(provider, required_criteria)
 
-    def rank_providers(self, providers: list[ProviderRecord], rubric: RankingRubric):
-        return self.faith_neutrality.rank_providers(providers, rubric)
+    def rank_providers(
+        self, providers: list[ProviderRecord], rubric: RankingRubric,
+        required_eligibility_criteria: list[str],
+    ):
+        return self.faith_neutrality.rank_providers(
+            providers, rubric, required_eligibility_criteria
+        )
 
     def evaluate_beneficiary_service(self, request: ServiceRequest):
         return self.faith_neutrality.evaluate_service(request)
