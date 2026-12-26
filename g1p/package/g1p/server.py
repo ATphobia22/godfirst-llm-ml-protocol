@@ -353,6 +353,8 @@ def create_handler(
                         eligible=body.get("eligible") is True,
                         devotional_content_id=body.get("devotional_content_id"),
                         devotional_opt_in=body.get("devotional_opt_in") is True,
+                        devotional_content_labeled=body.get("devotional_content_labeled") is True,
+                        devotional_consent_ref=body.get("devotional_consent_ref"),
                     ))
                 except (TypeError, ValueError) as exc:
                     self._send_json(400, {"error": str(exc)})
