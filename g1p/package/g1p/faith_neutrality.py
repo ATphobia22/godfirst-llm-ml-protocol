@@ -13,7 +13,6 @@ import math
 import sqlite3
 import uuid
 from contextlib import closing
-from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -214,31 +213,45 @@ class FaithNeutralityEngine:
                 metadata=dict(metadata),
             )
 
+    def _audit_decision(self, event_type: str, decision: FaithPolicyDecision) -> FaithPolicyDecision:
+        self._audit(
+            event_type,
+            decision.action,
+            decision.control_ids[0],
+            {
+                "reason_code": decision.reason_code,
+                "trace_id": decision.trace_id,
+                "control_ids": list(decision.control_ids),
+                "human_required": decision.human_required,
+            },
+        )
+        return decision
+
     def evaluate_provider_eligibility(
         self, provider: ProviderRecord, required_criteria: Sequence[str]
     ) -> FaithPolicyDecision:
         """Apply the same published objective criteria without inspecting provider identity."""
         criteria = tuple(required_criteria)
         if not criteria or len(criteria) != len(set(criteria)) or not set(criteria).issubset(ELIGIBILITY_CRITERIA):
-            return FaithPolicyDecision(
+            return self._audit_decision("g1p_provider_eligibility", FaithPolicyDecision(
                 "review", ("G1P-013",), "unsupported_or_duplicate_eligibility_criteria",
                 self.policy_version, human_required=True,
-            )
+            ))
         evidence = provider.eligibility_evidence
         if any(criterion not in evidence or type(evidence[criterion]) is not bool for criterion in criteria):
-            return FaithPolicyDecision(
+            return self._audit_decision("g1p_provider_eligibility", FaithPolicyDecision(
                 "review", ("G1P-013",), "eligibility_evidence_missing_or_invalid",
                 self.policy_version, human_required=True,
-            )
+            ))
         if not all(evidence[criterion] for criterion in criteria):
-            return FaithPolicyDecision(
+            return self._audit_decision("g1p_provider_eligibility", FaithPolicyDecision(
                 "block", ("G1P-013",), "objective_program_eligibility_not_met",
                 self.policy_version, details={"criteria_checked": list(criteria)},
-            )
-        return FaithPolicyDecision(
+            ))
+        return self._audit_decision("g1p_provider_eligibility", FaithPolicyDecision(
             "allow", ("G1P-013",), "objective_program_eligibility_met",
             self.policy_version, details={"criteria_checked": list(criteria)},
-        )
+        ))
 
     def rank_providers(
         self,
@@ -319,7 +332,7 @@ class FaithNeutralityEngine:
     def evaluate_notice(self, funding: FundingContext, delivery: NoticeDelivery) -> FaithPolicyDecision:
         """Apply notice enforcement only when the configured program scope says Part 38 applies."""
         if not funding.part38_applicable:
-            return FaithPolicyDecision("allow", ("G1P-018",), "part38_notice_not_triggered_by_program_scope", self.policy_version)
+            return self._audit_decision("g1p_beneficiary_notice", FaithPolicyDecision("allow", ("G1P-018",), "part38_notice_not_triggered_by_program_scope", self.policy_version))
         delivered_before_service = (
             delivery.delivered
             and delivery.delivery_stage in {"before_enrollment", "before_service"}
@@ -335,16 +348,16 @@ class FaithNeutralityEngine:
             except (TypeError, ValueError):
                 delivered_before_service = False
         if delivered_before_service:
-            return FaithPolicyDecision("allow", ("G1P-018",), "required_notice_delivered", self.policy_version)
+            return self._audit_decision("g1p_beneficiary_notice", FaithPolicyDecision("allow", ("G1P-018",), "required_notice_delivered", self.policy_version))
         if delivery.exigent_circumstances:
-            return FaithPolicyDecision(
+            return self._audit_decision("g1p_beneficiary_notice", FaithPolicyDecision(
                 "review", ("G1P-018",), "exigent_notice_exception_requires_human_followup",
                 self.policy_version, human_required=True,
-            )
-        return FaithPolicyDecision(
+            ))
+        return self._audit_decision("g1p_beneficiary_notice", FaithPolicyDecision(
             "block", ("G1P-018",), "required_beneficiary_notice_missing_or_late",
             self.policy_version, human_required=True,
-        )
+        ))
 
     def evaluate_devotional_activity(
         self, funding: FundingContext, activity: DevotionalActivity
@@ -446,12 +459,14 @@ class FaithNeutralityEngine:
     ) -> FaithPolicyDecision:
         if not case_id.strip() or not reviewer_id.strip() or not resolution.strip():
             raise ValueError("case_review_fields_required")
+        if type(reviewer_conflict) is not bool:
+            raise ValueError("reviewer_conflict_attestation_required")
         if reviewer_conflict:
             return FaithPolicyDecision(
                 "review", ("G1P-018",), "conflicted_reviewer_cannot_resolve_case",
                 self.policy_version, human_required=True,
             )
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             exists = connection.execute("SELECT 1 FROM cases WHERE case_id = ?", (case_id,)).fetchone()
             if exists is None:
                 raise ValueError("case_not_found")
@@ -472,6 +487,8 @@ class FaithNeutralityEngine:
     ) -> str:
         if any(not value.strip() for value in (program_id, service_id, metric_name, source_ref)):
             raise ValueError("outcome_metric_provenance_required")
+        if isinstance(metric_value, bool):
+            raise ValueError("outcome_metric_must_be_numeric_not_boolean")
         value = float(metric_value)
         if not math.isfinite(value):
             raise ValueError("outcome_metric_must_be_finite")
