@@ -22,7 +22,7 @@ The funding-scope booleans are explicit deployment configuration inputs, not leg
 The stdlib server exposes these endpoints:
 
 - `POST /g1p/faith-neutrality/eligibility`
-- `POST /g1p/faith-neutrality/rank`
+- `POST /g1p/faith-neutrality/rank` (requires `required_eligibility_criteria` plus boolean evidence for every criterion on each provider)
 - `POST /g1p/faith-neutrality/service`
 - `POST /g1p/faith-neutrality/notice`
 - `POST /g1p/faith-neutrality/devotional-activity`
