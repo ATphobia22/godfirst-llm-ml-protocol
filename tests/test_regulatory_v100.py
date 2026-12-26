@@ -117,6 +117,8 @@ class TestRegulatoryV100(unittest.TestCase):
         self.assertIn("COPPA", md)
         self.assertIn("EU AI Act", md)
         self.assertIn("SB26-189", md)
+        self.assertIn("NIST SI RMF 2.0", md)
+        self.assertIn("draft", md.lower())
 
 
 if __name__ == "__main__":

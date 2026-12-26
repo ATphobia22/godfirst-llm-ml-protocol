@@ -46,3 +46,6 @@ jobs:
           PYTHONPATH=g1p/package python examples/coppa_2026_consent_demo.py
           PYTHONPATH=g1p/package python examples/eu_ai_act_art50_demo.py
           PYTHONPATH=g1p/package python examples/co_sb26_189_admt_demo.py
+
+      - name: Build production Docker image
+        run: docker build --tag godfirst-g1p-api:ci .

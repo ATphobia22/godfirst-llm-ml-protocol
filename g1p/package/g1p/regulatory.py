@@ -29,7 +29,7 @@ REGULATORY_CROSSWALK: tuple[RegulatoryControl, ...] = (
     RegulatoryControl(
         framework="EU AI Act (Reg. (EU) 2024/1689 & Digital Omnibus 2026/1744)",
         reference="Art. 50 Transparency & GPAI Art. 53/55",
-        effective_status="In force (2026-08-02); Annex III high-risk 2027-12-02; Annex I 2028-08-02",
+        effective_status="Art. 50 / GPAI apply 2026-08-02; transition and additional prohibitions 2026-12-02; Annex III 2027-12-02; Annex I 2028-08-02",
         g1p_module="g1p.transparency",
         control_summary="Emits user-facing AI disclosure banners, HTTP transparency headers, and verifiable SHA-256 provenance marks.",
     ),
@@ -46,6 +46,14 @@ REGULATORY_CROSSWALK: tuple[RegulatoryControl, ...] = (
         effective_status="Voluntary US benchmark",
         g1p_module="g1p.manifest_schema, g1p.evaluation, g1p.audit",
         control_summary="Manifest-driven governance, 20-case eval harness, SHA-256 hash-chained audit logs, and conformance evidence bundles.",
+    ),
+    RegulatoryControl(
+        framework="NIST SI RMF 2.0 (initial public draft)",
+        reference="Draft update to AI RMF 1.0; Govern / Measure / Manage / Map",
+        effective_status="Draft released 2026-12-09; public comments requested by 2027-02-08",
+        g1p_module="g1p.manifest_schema, g1p.evaluation, g1p.audit, G1P-STD-1.0",
+        control_summary="Proposed crosswalk only: use the draft as a forward-looking review input, not as a final or mandatory NIST requirement.",
+        implemented=False,
     ),
     RegulatoryControl(
         framework="ISO/IEC 42001:2023",

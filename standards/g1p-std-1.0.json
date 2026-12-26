@@ -1,0 +1,125 @@
+{
+  "schema_version": "1.0",
+  "standard_id": "G1P-STD-1.0",
+  "title": "Unified AI Safety Blueprint",
+  "version": "1.0.0",
+  "status": "proposed_reference_specification",
+  "as_of": "2026-12-23",
+  "tiers": [
+    {
+      "id": 1,
+      "name": "Moral & Policy Charter",
+      "pillars": [
+        "Unconditional Benevolence",
+        "Infinite Patience",
+        "Radical Truth",
+        "Humility"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Silicon-Level Interception",
+      "required_signals": [
+        "flag_harm_child",
+        "flag_deception",
+        "flag_manipulation"
+      ],
+      "required_properties": [
+        "fail_closed_reset",
+        "guardrail_locked",
+        "no_runtime_bypass",
+        "deterministic_fallback",
+        "synchronous_audit_trigger",
+        "blocked_token_capture",
+        "saturating_event_counter"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Continuous Cryptographic Verification",
+      "required_evidence": [
+        "sha256_artifact_digests",
+        "signed_build_provenance",
+        "rtl_regression",
+        "formal_verification",
+        "synthesis_timing_reports",
+        "end_to_end_provenance"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Independent Third-Party Conformity",
+      "required_evidence": [
+        "stage_1_readiness",
+        "stage_2_operational_sampling",
+        "corrective_actions",
+        "annual_surveillance"
+      ]
+    }
+  ],
+  "mappings": [
+    {
+      "control": "charter_accountability_impact",
+      "nist": "GOVERN; MAP; MANAGE",
+      "eu_ai_act": [
+        "Articles 9",
+        "16",
+        "25",
+        "26 (where applicable)"
+      ],
+      "iso42001": [
+        "Clauses 4-6",
+        "Annex A.2-A.5"
+      ]
+    },
+    {
+      "control": "fail_closed_operation",
+      "nist": "GOVERN; MEASURE; MANAGE",
+      "eu_ai_act": [
+        "Articles 9",
+        "14",
+        "15 (where applicable)"
+      ],
+      "iso42001": [
+        "Clause 8",
+        "Annex A.6-A.7 (selected)"
+      ]
+    },
+    {
+      "control": "audit_provenance_transparency",
+      "nist": "MEASURE; MANAGE",
+      "eu_ai_act": [
+        "Articles 12",
+        "13",
+        "50 (where applicable)"
+      ],
+      "iso42001": [
+        "Clause 9",
+        "Annex A.6/A.8 (selected)"
+      ]
+    },
+    {
+      "control": "independent_assessment_improvement",
+      "nist": "GOVERN; MEASURE; MANAGE",
+      "eu_ai_act": [
+        "Applicable conformity, monitoring, and enforcement provisions"
+      ],
+      "iso42001": [
+        "Clauses 9-10"
+      ]
+    }
+  ],
+  "assurance": {
+    "certification_claimed": false,
+    "disclaimer": "Proposed reference specification only. Not legal advice, regulatory approval, accredited certification, or proof of compliance.",
+    "rtl_boundary": "RTL consumes trusted upstream classifier flags and exact-match signatures. It does not semantically classify token content. On-chip last-event registers and counters are not append-only persistent telemetry."
+  },
+  "sources": {
+    "nist_ai_rmf": "https://www.nist.gov/itl/ai-risk-management-framework",
+    "nist_si_rmf_2_draft": "https://www.nist.gov/itl/si-risk-management-framework/si-risk-management-framework-engage",
+    "nist_critical_infrastructure_profile": "https://www.nist.gov/programs-projects/concept-note-ai-rmf-profile-trustworthy-ai-critical-infrastructure",
+    "eu_ai_act_timeline": "https://ai-act-service-desk.ec.europa.eu/en/ai-act/timeline/timeline-implementation-eu-ai-act",
+    "eu_ai_act_text": "https://eur-lex.europa.eu/eli/reg/2024/1689",
+    "iso_42001": "https://www.iso.org/standard/42001"
+  }
+}
