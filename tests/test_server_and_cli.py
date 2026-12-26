@@ -117,19 +117,25 @@ class TestServerAndCLI(unittest.TestCase):
              "contact_route": "civil-rights-office"},
         )
         self.assertEqual(case["control_id"], "G1P-018")
-        _, resolution, _ = self._req(
-            "POST", "/g1p/faith-neutrality/resolve-case",
-            {"case_id": case["case_id"], "reviewer_id": "reviewer-1",
-             "resolution": "access restored", "reviewer_conflict": False},
-        )
-        self.assertEqual(resolution["action"], "allow")
+        with patch.dict(os.environ, {
+            "G1P_CASE_REVIEW_API_TOKEN": "case-review-token",
+            "G1P_OUTCOME_API_TOKEN": "outcome-write-token",
+        }):
+            _, resolution, _ = self._req(
+                "POST", "/g1p/faith-neutrality/resolve-case",
+                {"case_id": case["case_id"], "reviewer_id": "reviewer-1",
+                 "resolution": "access restored", "reviewer_conflict": False},
+                headers={"Authorization": "Bearer case-review-token"},
+            )
+            self.assertEqual(resolution["action"], "allow")
 
-        _, metric, _ = self._req(
-            "POST", "/g1p/faith-neutrality/outcomes",
-            {"program_id": "program-1", "service_id": "core",
-             "metric_name": "successful_referrals", "metric_value": 4,
-             "source_ref": "outcomes:q4"},
-        )
+            _, metric, _ = self._req(
+                "POST", "/g1p/faith-neutrality/outcomes",
+                {"program_id": "program-1", "service_id": "core",
+                 "metric_name": "successful_referrals", "metric_value": 4,
+                 "source_ref": "outcomes:q4"},
+                headers={"Authorization": "Bearer outcome-write-token"},
+            )
         self.assertEqual(metric["control_id"], "G1P-018")
         _, summary, _ = self._req("GET", "/g1p/faith-neutrality/outcomes?program_id=program-1")
         self.assertEqual(summary["metrics"][0]["average"], 4.0)
