@@ -56,14 +56,14 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         result = self.engine.rank_providers([faith, secular], rubric)
         self.assertFalse(result.requires_review)
         self.assertEqual(result.scores["faith-provider"], result.scores["secular-provider"])
-        self.assertEqual(result.order, ["faith-provider", "secular-provider"])
+        self.assertEqual(result.order, ("faith-provider", "secular-provider"))
 
     def test_religion_as_ranking_feature_suppresses_rank_and_escalates(self) -> None:
         rubric = RankingRubric(weights={"religious_affiliation": 1.0})
         providers = [ProviderRecord("p1", True, {"service_fit": 0.8})]
         result = self.engine.rank_providers(providers, rubric)
         self.assertTrue(result.requires_review)
-        self.assertEqual(result.order, [])
+        self.assertEqual(result.order, ())
         self.assertEqual(result.reason_code, "unsupported_ranking_feature")
 
     def test_beneficiary_decline_does_not_change_baseline_access(self) -> None:
