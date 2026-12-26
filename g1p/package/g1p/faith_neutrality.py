@@ -158,6 +158,7 @@ class ProviderProfile:
     requested_restriction: str | None = None
     restriction_basis: str | None = None
     restriction_basis_verified: bool = False
+    restriction_reviewer_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -447,7 +448,10 @@ class FaithNeutralityEngine:
             )
             return self._audit_decision("g1p_provider_profile", decision)
         if profile.requested_restriction and (
-            not profile.restriction_basis or not profile.restriction_basis_verified
+            not profile.restriction_basis
+            or not profile.restriction_basis_verified
+            or not profile.restriction_reviewer_id
+            or not profile.restriction_reviewer_id.strip()
         ):
             decision = FaithPolicyDecision(
                 "review", ("G1P-017",), "expression_restriction_requires_verified_basis_and_human_review",
@@ -462,6 +466,7 @@ class FaithNeutralityEngine:
             "expression_attribution": "provider_supplied",
             "restriction": profile.requested_restriction,
             "restriction_basis": profile.restriction_basis,
+            "restriction_reviewer_ref": profile.restriction_reviewer_id,
         }
         decision = FaithPolicyDecision(
             "allow", ("G1P-017",), "provider_identity_and_expression_preserved",
