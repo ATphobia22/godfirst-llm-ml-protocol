@@ -1,7 +1,7 @@
 # G1P faith-neutrality implementation plan
 
 **Source:** `godfirst-standard-foundation.zip` (STANDARD.md, IMPLEMENTATION_PLAN.md, CONFORMANCE_TEMPLATE.md), extended with the verified DOJ references listed in [the legal crosswalk](DOJ-FBCI-AND-G1P-CROSSWALK.md).  
-**Status:** Proposed implementation plan; controls G1P-013 through G1P-018 are not yet runtime-enforced solely by publishing these documents.
+**Status (2026-12-26):** Runtime controls G1P-013 through G1P-018 are implemented in software PR [#4](https://github.com/ATphobia22/godfirst-llm-ml-protocol/pull/4); the signed decision handoff to the fixed Verilog gate is implemented in hardware PR [#5](https://github.com/ATphobia22/G1P-GLP/pull/5). Both PRs are open and their current CI runs pass. The status below distinguishes implemented backend controls from remaining deployment, user-interface, independent-review, and program-specific legal configuration work.
 
 ## P0 — Protect beneficiary access and prevent discriminatory decisions
 
@@ -27,6 +27,23 @@
 3. Do not equate a separate tab or opt-in UX with the legal "separate in time or location" requirement; obtain program-specific legal review.
 4. Establish reviewer independence, conflict disclosure, sampling, corrective action, and appeal procedures.
 5. Publish scoped evidence bundles and reassess after changes to funding, law, provider data, ranking logic, or interface behavior.
+
+## Runtime implementation status
+
+| Area | Status | Remaining operational work |
+|---|---|---|
+| Objective provider eligibility and identity-blind ranking | Implemented | Deploy a governed, versioned rubric and load independently verified provider evidence. |
+| Ranking evidence provenance | Implemented | Define program-specific evidence source registries and reviewer sampling. |
+| Beneficiary baseline access and optional devotional channel | Implemented in backend | Frontend must display the label, capture the explicit choice through the trusted consent service, provide a clear exit, and preserve the baseline path. |
+| Consent receipts and revocation | Implemented with SQLite persistence | Configure production database, retention, access control, and multi-instance storage. |
+| Direct-funding separation and voluntariness | Implemented as policy checks | Program owner/legal reviewer must configure the authoritative funding-scope decision and verify award terms. |
+| Beneficiary notice delivery | Implemented as version/delivery gate | Load approved notice text, delivery channel, responsible complaint contact, and actual service-start event. |
+| Provider expression and restrictions | Implemented with authenticated reviewer gate | Establish reviewer roster, evidence review procedure, and recorded award/legal authority. |
+| Complaints, provider appeals, human resolution | Implemented with durable case storage and conflict attestation | Configure notification, service-level targets, independent reviewer assignment, sampling, and corrective-action workflow. |
+| Outcome accountability | Implemented for program/service metrics with source provenance | Define outcome taxonomy, denominators, reporting cadence, and any lawful cohort analysis without inferring belief. |
+| Hardware decision handoff | Implemented and tested against existing RTL handshake | Provision signing key, trusted receiver, durable sequence-store location, clock synchronization, and target-board integration. |
+
+The reference runtime uses SQLite for local durable storage. A multi-instance production deployment must migrate case, consent, outcome, and sequence state to a shared transactional store with access controls, backup, retention, and operational monitoring. The trusted consent-capture service and reviewer endpoints must be protected with separately scoped secrets; do not reuse one token across scopes.
 
 ## Acceptance gates
 

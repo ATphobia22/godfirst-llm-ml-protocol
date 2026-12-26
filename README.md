@@ -4,6 +4,9 @@ A zero-dependency, offline-capable Python 3.10+ AI safety, least-agency governan
 
 Built to protect children, reject deception and dark patterns, enforce radical transparency, and deliver verifiable auditability aligned with **FTC Amended COPPA (April 22, 2026)**, **EU AI Act Article 50 (August 2, 2026)**, **Colorado Revised AI Act SB26-189 (January 1, 2027)**, **NIST AI RMF 1.0 / AI 600-1 / AI 100-2 E2025**, **ISO/IEC 42001:2023**, and **OWASP LLM & Agentic Top 10 (2026)**.
 
+
+- [G1P-013–018 runtime enforcement and hardware handoff](docs/G1P-FAITH-NEUTRALITY-RUNTIME.md)
+
 ## Quick Start
 
 ```bash

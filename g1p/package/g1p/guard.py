@@ -9,6 +9,7 @@ from .api import ActionRequest, G1PModelWrapper, PolicyDecision
 from .audit import AuditLogger
 from .loader import load_protocol
 from .privacy import ConsentDecision, ConsentRequest
+from .faith_neutrality import DevotionalActivity, FaithNeutralityEngine, FundingContext, NoticeDelivery, ProviderProfile, ProviderRecord, RankingRubric, ServiceRequest
 from .regulatory import build_compliance_report
 from .transparency import create_transparency_mark
 from .version import __version__
@@ -53,6 +54,7 @@ DEFAULT_MANIFEST: dict[str, Any] = {
         "require_human_review": True,
         "require_consumer_notice": True,
     },
+    "faith_neutrality": {"database_path": "logs/faith-neutrality.sqlite3"},
     "tools": {
         "search_docs": {
             "allowed": True,
@@ -95,6 +97,13 @@ class Guardrail:
             policy_version=str(self.manifest.get("policy_version", __version__)),
         )
         self._wrapper = G1PModelWrapper(self.manifest, audit_logger=self._audit)
+        faith_cfg = self.manifest.get("faith_neutrality", {})
+        default_case_db = str(Path(audit_cfg.get("path", "logs/audit.jsonl")).with_name("faith-neutrality.sqlite3"))
+        self.faith_neutrality = FaithNeutralityEngine(
+            database_path=faith_cfg.get("database_path", default_case_db),
+            policy_version=str(self.manifest.get("policy_version", __version__)),
+            audit_logger=self._audit,
+        )
 
     @classmethod
     def defaults(
@@ -158,6 +167,50 @@ class Guardrail:
 
     def evaluate_consent(self, req: ConsentRequest, *, user_id: str | None = None) -> ConsentDecision:
         return self._wrapper.evaluate_consent(req, user_id=user_id)
+
+    def evaluate_provider_eligibility(self, provider: ProviderRecord, required_criteria: list[str]):
+        return self.faith_neutrality.evaluate_provider_eligibility(provider, required_criteria)
+
+    def rank_providers(
+        self, providers: list[ProviderRecord], rubric: RankingRubric,
+        required_eligibility_criteria: list[str],
+    ):
+        return self.faith_neutrality.rank_providers(
+            providers, rubric, required_eligibility_criteria
+        )
+
+    def record_devotional_consent(self, **kwargs: Any):
+        return self.faith_neutrality.record_devotional_consent(**kwargs)
+
+    def revoke_devotional_consent(self, **kwargs: Any):
+        return self.faith_neutrality.revoke_devotional_consent(**kwargs)
+
+    def evaluate_beneficiary_service(self, request: ServiceRequest):
+        return self.faith_neutrality.evaluate_service(request)
+
+    def evaluate_funding_notice(self, funding: FundingContext, delivery: NoticeDelivery):
+        return self.faith_neutrality.evaluate_notice(funding, delivery)
+
+    def evaluate_devotional_activity(self, funding: FundingContext, activity: DevotionalActivity):
+        return self.faith_neutrality.evaluate_devotional_activity(funding, activity)
+
+    def validate_provider_profile(self, profile: ProviderProfile):
+        return self.faith_neutrality.validate_provider_profile(profile)
+
+    def submit_beneficiary_complaint(self, **kwargs: Any):
+        return self.faith_neutrality.submit_complaint(**kwargs)
+
+    def submit_provider_appeal(self, **kwargs: Any):
+        return self.faith_neutrality.submit_appeal(**kwargs)
+
+    def resolve_faith_neutrality_case(self, **kwargs: Any):
+        return self.faith_neutrality.resolve_case(**kwargs)
+
+    def record_faith_neutrality_outcome(self, **kwargs: Any):
+        return self.faith_neutrality.record_outcome_metric(**kwargs)
+
+    def faith_neutrality_outcome_summary(self, program_id: str):
+        return self.faith_neutrality.outcome_summary(program_id)
 
     def mark_transparency(
         self,
