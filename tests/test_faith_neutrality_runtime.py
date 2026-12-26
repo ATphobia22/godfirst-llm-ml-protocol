@@ -30,6 +30,32 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def test_objective_eligibility_applies_identical_rules_without_identity_features(self) -> None:
+        criteria = ["program_eligibility", "required_credentials", "service_area_coverage"]
+        faith = ProviderRecord(
+            "faith", True, {},
+            identity_metadata={"religious_affiliation": "faith-based"},
+            eligibility_evidence={key: True for key in criteria},
+        )
+        secular = ProviderRecord(
+            "secular", True, {},
+            identity_metadata={"religious_affiliation": "none"},
+            eligibility_evidence={key: True for key in criteria},
+        )
+        faith_result = self.engine.evaluate_provider_eligibility(faith, criteria)
+        secular_result = self.engine.evaluate_provider_eligibility(secular, criteria)
+        self.assertEqual(faith_result.action, "allow")
+        self.assertEqual(secular_result.action, "allow")
+        self.assertEqual(faith_result.reason_code, secular_result.reason_code)
+        missing = self.engine.evaluate_provider_eligibility(
+            ProviderRecord("missing", True, {}), criteria
+        )
+        self.assertEqual(missing.action, "review")
+        unsupported = self.engine.evaluate_provider_eligibility(
+            faith, ["religious_affiliation"]
+        )
+        self.assertEqual(unsupported.action, "review")
+
     def test_provider_rank_is_identity_blind_and_uses_only_service_evidence(self) -> None:
         rubric = RankingRubric(weights={
             "service_fit": 0.4,
@@ -139,8 +165,16 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
                 delivered_at="2026-12-26T10:00:00Z", delivered_notice_version="part38-v0",
             )
         )
+        late = self.engine.evaluate_notice(
+            funding, NoticeDelivery(
+                required_notice_version="part38-v1", delivered=True,
+                delivered_at="2026-12-26T10:30:00Z", delivered_notice_version="part38-v1",
+                service_started_at="2026-12-26T10:00:00Z",
+            )
+        )
         self.assertEqual(correct.action, "allow")
         self.assertEqual(wrong_version.action, "block")
+        self.assertEqual(late.action, "block")
 
     def test_provider_profile_preserves_attributed_expression_and_requires_evidence_for_restrictions(self) -> None:
         profile = ProviderProfile(
@@ -158,6 +192,13 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         )
         rejected = self.engine.validate_provider_profile(restricted)
         self.assertEqual(rejected.action, "review")
+        verified = self.engine.validate_provider_profile(ProviderProfile(
+            provider_id="p1", display_name="Community Fellowship",
+            mission="Provider-authored mission", expression=["scripture statement"],
+            requested_restriction="remove all religious expression",
+            restriction_basis="documented award term", restriction_basis_verified=True,
+        ))
+        self.assertEqual(verified.action, "allow")
 
     def test_hardware_bridge_signs_policy_and_rejects_tamper_and_replay(self) -> None:
         bridge = HardwareDecisionBridge(b"g1p-test-signing-key-material-32-bytes", policy_version="1.0.0")
