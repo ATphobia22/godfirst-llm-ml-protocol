@@ -34,7 +34,7 @@ The stdlib server exposes these endpoints:
 - `GET /g1p/faith-neutrality/outcomes?program_id=PROGRAM`
 - `POST /g1p/hardware/envelope`
 
-The hardware signing endpoint requires both `G1P_HARDWARE_API_TOKEN` and `G1P_HARDWARE_SIGNING_KEY`. Case resolution requires `G1P_CASE_REVIEW_API_TOKEN`; outcome ingestion requires `G1P_OUTCOME_API_TOKEN`. The signing key must contain at least 32 UTF-8 bytes. Do not commit any of these values. Use a secrets manager in deployed environments.
+The hardware signing endpoint requires both `G1P_HARDWARE_API_TOKEN` and `G1P_HARDWARE_SIGNING_KEY`. Case resolution requires `G1P_CASE_REVIEW_API_TOKEN`; verified expression restrictions require `G1P_RESTRICTION_REVIEW_API_TOKEN` and an identified reviewer; outcome ingestion requires `G1P_OUTCOME_API_TOKEN`. The signing key must contain at least 32 UTF-8 bytes. Do not commit any of these values. Use a secrets manager in deployed environments.
 
 ## Persistence and audit
 
