@@ -456,6 +456,9 @@ def create_handler(
             if path == "/g1p/faith-neutrality/resolve-case":
                 if not self._require_configured_token("G1P_CASE_REVIEW_API_TOKEN"):
                     return
+                if type(body.get("reviewer_conflict")) is not bool:
+                    self._send_json(400, {"error": "reviewer_conflict_attestation_required"})
+                    return
                 try:
                     result = guard.resolve_faith_neutrality_case(
                         case_id=str(body.get("case_id", "")),
