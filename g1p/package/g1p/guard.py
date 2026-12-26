@@ -179,6 +179,12 @@ class Guardrail:
             providers, rubric, required_eligibility_criteria
         )
 
+    def record_devotional_consent(self, **kwargs: Any):
+        return self.faith_neutrality.record_devotional_consent(**kwargs)
+
+    def revoke_devotional_consent(self, **kwargs: Any):
+        return self.faith_neutrality.revoke_devotional_consent(**kwargs)
+
     def evaluate_beneficiary_service(self, request: ServiceRequest):
         return self.faith_neutrality.evaluate_service(request)
 
