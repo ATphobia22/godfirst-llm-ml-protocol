@@ -1,7 +1,7 @@
 # DOJ Faith-Based and Community Initiatives — G1P Legal and Design Crosswalk
 
 **Review date:** 2026-12-26  
-**Status:** Engineering interpretation for G1P-STD-1.0 community review; not legal advice.
+**Status:** Engineering interpretation for G1P-STD-1.0 community review; not legal advice. The eCFR Title 28 page was checked on this date and displayed as current through 2026-12-22.
 
 ## 1. Source hierarchy and historical status
 
@@ -20,7 +20,9 @@ The current OJP Civil Rights Office summary states that:
 - DOJ and state/local governments administering DOJ program funds may not discriminate for or against provider organizations based on religious character, motives, affiliation, or lack thereof.
 
 The current regulation text further specifies:
-- **28 C.F.R. § 38.5(a):** Organizations receiving direct DOJ financial assistance may not include explicitly religious activities as part of the directly funded program/service. Such activities, if conducted, must be separate in time or location, and participation must be voluntary.
+- **28 C.F.R. § 38.2(a)-(b):** A faith-based organization may retain its independence and mission when participating in a federally assisted social-service program, but direct Federal financial assistance may not fund explicitly religious activities. The rule states that the direct-funding restriction does not apply to indirect Federal financial assistance as defined in the regulation (for example, qualifying beneficiary-choice voucher arrangements). Analyze the actual funding structure; do not infer direct/indirect status from a product interface.
+- **§ 38.4(a), (d), and (i):** Eligible faith-based organizations participate on the same basis as other eligible organizations; award decisions must be merit-based and not based on religion or belief (or lack thereof); and historic or well-established religions/sects must not be advantaged or disadvantaged relative to other religions or sects.
+- **§ 38.5(a):** Organizations receiving direct DOJ financial assistance may not include explicitly religious activities as part of the directly funded program/service. Such activities, if conducted, must be separate in time or location, and participation must be voluntary.
 - **§ 38.5(b):** A participating faith-based organization retains autonomy, right of expression, religious character, and independence, subject to the funding restriction. The regulation also addresses use of religious art, icons, messages, scriptures, and symbols in facilities.
 - **§ 38.5(c):** Covered organizations must not discriminate against beneficiaries or prospective beneficiaries on the listed religious-belief and nonparticipation grounds in services supported in whole or in part by DOJ financial assistance or related outreach.
 - **§ 38.6(b)-(c):** Covered social-service providers must give written beneficiary-protection notice, generally before enrollment or service; where advance notice is impracticable due to the service or exigent circumstances, notice is due at the earliest available opportunity. The notice covers nondiscrimination, voluntary participation, separation of privately funded explicitly religious activities from directly DOJ-funded services, and complaint rights.
@@ -66,7 +68,11 @@ For GODFirst beacons, resource directories, and grant/service referrals:
 
 The Task Force fact sheet describes a careful grant application and review process and says the Task Force itself did not decide awards. The old page's historical peer-review references should not be represented as a current DOJ mandate or as the decision authority for a current funding program.
 
-## 5. G1P criteria and conformance
+## 5. Software/hardware boundary
+
+G1P-013 through G1P-018 are governance and service-workflow controls. They belong primarily in the software policy plane, provider-ranking/referral service, consent and notice workflows, and human-review process. They are not equivalent to token-level harm categories and should not be naively assigned new bits in the current 16-bit Verilog reason vector. The hardware gate can enforce an upstream deny/escalate decision at a protected action boundary, but it cannot itself determine whether a provider ranking is discriminatory, whether a beneficiary understood a notice, or whether a devotional feature was genuinely voluntary. Those properties require end-to-end software and operational evidence.
+
+## 6. G1P criteria and conformance
 
 The machine-readable criteria are in `criteria/G1P-FAITH-NEUTRALITY.json`. This addendum introduces:
 - G1P-013 — Equal organizational treatment
@@ -78,15 +84,15 @@ The machine-readable criteria are in `criteria/G1P-FAITH-NEUTRALITY.json`. This 
 
 Assessments must identify system/version, deployment, jurisdiction, program/funding source where applicable, policy/ranking version, date, assessor independence, evidence, exceptions, and unresolved risks. A passing self-assessment is not DOJ approval, legal compliance certification, or independent G1P certification.
 
-## 6. Authoritative references
+## 7. Authoritative references
 
 1. DOJ OJP, [Partnerships with Faith-Based and Other Neighborhood Organizations](https://www.ojp.gov/program/civil-rights-office/partnerships-faith-based-and-other-neighborhood-organizations) (page updated July 17, 2025).
-2. [28 C.F.R. Part 38](https://www.ecfr.gov/current/title-28/chapter-I/part-38), Partnerships with Faith-Based and Other Neighborhood Organizations.
+2. [28 C.F.R. Part 38](https://www.ecfr.gov/current/title-28/chapter-I/part-38), Partnerships with Faith-Based and Other Neighborhood Organizations (current eCFR text; checked 2026-12-26).
 3. DOJ, [Joint Rule on Partnerships with Faith-Based and Neighborhood Organizations](https://www.govinfo.gov/content/pkg/FR-2024-03-04/pdf/2024-04319.pdf), 89 Fed. Reg. 15671 (Mar. 4, 2024).
 4. DOJ archived, [About FBCI — Task Force for Faith-Based and Community Initiatives](https://www.justice.gov/archive/fbci/about.html) (historical context).
 5. DOJ OJP, [Frequently Asked Questions: Partnerships with Faith-Based and Other Neighborhood Organizations, 28 C.F.R. Part 38](https://www.ojp.gov/sites/ojp/files/media/document/faqs_part38.pdf) (supplementary explanation).
 
-## 7. Source-derived versus G1P-derived conclusions
+## 8. Source-derived versus G1P-derived conclusions
 
 - **Source-derived:** the archived Task Force fact sheet states pluralism, nondiscrimination, evenhandedness, neutrality, results orientation, and equal access for eligible providers; the current OJP page summarizes the DOJ Part 38 protections; the regulation specifies beneficiary notice and voluntariness requirements.
 - **G1P design interpretation:** "faith is charter, never gate"; a separate opt-in devotional-content experience; neutrality in beacon ranking; privacy-minimized proof of notice; and measurable human-reviewed outcomes. These are proposed engineering controls derived from the source principles, not quotations or direct statutory mandates for every AI platform.
