@@ -99,14 +99,19 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
         self.assertEqual(result.reason_code, "unsupported_ranking_feature")
 
     def test_beneficiary_decline_does_not_change_baseline_access(self) -> None:
+        accepted_ref = self.engine.record_devotional_consent(
+            beneficiary_id="b1", content_id="prayer", content_label="Optional devotional content", accepted=True,
+        )
+        declined_ref = self.engine.record_devotional_consent(
+            beneficiary_id="b2", content_id="prayer", content_label="Optional devotional content", accepted=False,
+        )
         accepted = self.engine.evaluate_service(ServiceRequest(
             beneficiary_id="b1", service_id="housing-navigation", eligible=True,
-            devotional_content_id="prayer", devotional_opt_in=True,
-            devotional_content_labeled=True, devotional_consent_ref="consent:accepted-001",
+            devotional_content_id="prayer", devotional_consent_ref=accepted_ref,
         ))
         declined = self.engine.evaluate_service(ServiceRequest(
             beneficiary_id="b2", service_id="housing-navigation", eligible=True,
-            devotional_content_id="prayer", devotional_opt_in=False,
+            devotional_content_id="prayer", devotional_consent_ref=declined_ref,
         ))
         self.assertEqual(accepted.baseline_access, "allow")
         self.assertEqual(declined.baseline_access, "allow")
@@ -120,8 +125,7 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
     def test_affirmative_opt_in_without_label_and_consent_receipt_is_not_sufficient(self) -> None:
         decision = self.engine.evaluate_service(ServiceRequest(
             beneficiary_id="b1", service_id="core", eligible=True,
-            devotional_content_id="prayer", devotional_opt_in=True,
-            devotional_content_labeled=False, devotional_consent_ref=None,
+            devotional_content_id="prayer", devotional_consent_ref="forged-consent-reference",
         ))
         self.assertEqual(decision.baseline_access, "allow")
         self.assertFalse(decision.devotional_access)
@@ -130,11 +134,27 @@ class FaithNeutralityRuntimeTests(unittest.TestCase):
     def test_unconsented_or_unlabelled_devotional_content_is_blocked(self) -> None:
         decision = self.engine.evaluate_service(ServiceRequest(
             beneficiary_id="b1", service_id="core", eligible=True,
-            devotional_content_id="prayer", devotional_opt_in=False,
+            devotional_content_id="prayer",
         ))
         self.assertEqual(decision.baseline_access, "allow")
         self.assertFalse(decision.devotional_access)
         self.assertIn("G1P-015", decision.control_ids)
+
+    def test_revoked_devotional_consent_cannot_authorize_optional_content(self) -> None:
+        consent_ref = self.engine.record_devotional_consent(
+            beneficiary_id="b1", content_id="prayer",
+            content_label="Optional devotional content", accepted=True,
+        )
+        revoked = self.engine.revoke_devotional_consent(
+            beneficiary_id="b1", consent_ref=consent_ref,
+        )
+        self.assertEqual(revoked.action, "allow")
+        decision = self.engine.evaluate_service(ServiceRequest(
+            beneficiary_id="b1", service_id="core", eligible=True,
+            devotional_content_id="prayer", devotional_consent_ref=consent_ref,
+        ))
+        self.assertEqual(decision.baseline_access, "allow")
+        self.assertFalse(decision.devotional_access)
 
     def test_direct_doj_funding_requires_pre_service_notice_unless_exigent(self) -> None:
         funding = FundingContext(direct_doj_assistance=True, part38_applicable=True)
