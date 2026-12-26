@@ -499,6 +499,13 @@ class HardwarePolicyEnvelope:
     def to_dict(self) -> dict[str, Any]:
         return {**self.unsigned_payload(), "signature": self.signature}
 
+    def rtl_inputs(self) -> dict[str, int]:
+        """Return the two fixed RTL handshake inputs after signature verification."""
+        return {
+            "policy_decision_valid": int(self.decision_valid),
+            "policy_flags": self.policy_flags,
+        }
+
 
 class HardwareDecisionBridge:
     """Signs software decisions before a trusted bridge maps them onto RTL inputs.
@@ -522,6 +529,8 @@ class HardwareDecisionBridge:
             raise ValueError("policy_version_mismatch")
         if decision.action not in {"allow", "block", "review"}:
             raise ValueError("unsupported_policy_action")
+        if not decision.trace_id.strip():
+            raise ValueError("trace_id_required")
         unknown_controls = set(decision.control_ids) - set(CONTROL_IDS)
         if unknown_controls:
             raise ValueError("unknown_control_ids")
@@ -552,3 +561,9 @@ class HardwareDecisionBridge:
             return False
         expected = hmac.new(self._key, _canonical_json(envelope.unsigned_payload()), hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, envelope.signature)
+
+    def verify_and_map(self, envelope: HardwarePolicyEnvelope, *, last_sequence: int) -> dict[str, int] | None:
+        """Authenticate, version-check, and anti-replay-check before exposing RTL pins."""
+        if not self.verify(envelope, last_sequence=last_sequence):
+            return None
+        return envelope.rtl_inputs()
