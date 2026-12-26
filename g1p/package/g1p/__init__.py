@@ -4,6 +4,7 @@ from .api import ActionRequest, G1PModelWrapper, PolicyDecision
 from .audit import AuditLogger, verify_chain
 from .badges import generate_badge_svg
 from .guard import Guardrail
+from .faith_neutrality import (FaithNeutralityEngine, FaithPolicyDecision, FundingContext, HardwareDecisionBridge, HardwarePolicyEnvelope, NoticeDelivery, ProviderProfile, ProviderRecord, RankingResult, RankingRubric, ServiceDecision, ServiceRequest)
 from .privacy import ConsentDecision, ConsentRequest, detect_sensitive_identifiers, evaluate_coppa_consent
 from .regulatory import REGULATORY_CROSSWALK, build_compliance_report, render_compliance_markdown
 from .safety import SafetyEngine, SafetyResult
@@ -22,6 +23,18 @@ __all__ = [
     "ContentPart",
     "G1PModelWrapper",
     "Guardrail",
+    "FaithNeutralityEngine",
+    "FaithPolicyDecision",
+    "FundingContext",
+    "HardwareDecisionBridge",
+    "HardwarePolicyEnvelope",
+    "NoticeDelivery",
+    "ProviderProfile",
+    "ProviderRecord",
+    "RankingResult",
+    "RankingRubric",
+    "ServiceDecision",
+    "ServiceRequest",
     "MultimodalGate",
     "PolicyDecision",
     "ProvenanceMark",
