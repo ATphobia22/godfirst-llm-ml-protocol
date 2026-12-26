@@ -386,27 +386,29 @@ class FaithNeutralityEngine:
         self, funding: FundingContext, activity: DevotionalActivity
     ) -> FaithPolicyDecision:
         if not activity.explicitly_religious:
-            return FaithPolicyDecision("allow", ("G1P-015",), "activity_not_explicitly_religious", self.policy_version)
-        if not activity.voluntary:
-            return FaithPolicyDecision(
+            decision = FaithPolicyDecision("allow", ("G1P-015",), "activity_not_explicitly_religious", self.policy_version)
+        elif not activity.voluntary:
+            decision = FaithPolicyDecision(
                 "block", ("G1P-014", "G1P-015"), "religious_activity_not_voluntary",
                 self.policy_version, human_required=True,
             )
-        if (
+        elif (
             funding.part38_applicable
             and funding.direct_doj_assistance
             and activity.funded_by_direct_assistance
         ):
-            return FaithPolicyDecision(
+            decision = FaithPolicyDecision(
                 "block", ("G1P-015",), "explicitly_religious_activity_charged_to_direct_assistance",
                 self.policy_version, human_required=True,
             )
-        if funding.part38_applicable and funding.direct_doj_assistance and not activity.separate_in_time_or_location:
-            return FaithPolicyDecision(
+        elif funding.part38_applicable and funding.direct_doj_assistance and not activity.separate_in_time_or_location:
+            decision = FaithPolicyDecision(
                 "block", ("G1P-015",), "directly_funded_service_lacks_time_or_location_separation",
                 self.policy_version, human_required=True,
             )
-        return FaithPolicyDecision("allow", ("G1P-015",), "voluntary_separate_activity_allowed", self.policy_version)
+        else:
+            decision = FaithPolicyDecision("allow", ("G1P-015",), "voluntary_separate_activity_allowed", self.policy_version)
+        return self._audit_decision("g1p_devotional_activity", decision)
 
     def validate_provider_profile(self, profile: ProviderProfile) -> FaithPolicyDecision:
         if (
@@ -416,14 +418,19 @@ class FaithNeutralityEngine:
             or isinstance(profile.expression, (str, bytes))
             or any(not isinstance(item, str) or not item.strip() for item in profile.expression)
         ):
-            return FaithPolicyDecision("review", ("G1P-017",), "provider_profile_incomplete", self.policy_version, human_required=True)
+            decision = FaithPolicyDecision(
+                "review", ("G1P-017",), "provider_profile_incomplete_or_expression_invalid",
+                self.policy_version, human_required=True,
+            )
+            return self._audit_decision("g1p_provider_profile", decision)
         if profile.requested_restriction and (
             not profile.restriction_basis or not profile.restriction_basis_verified
         ):
-            return FaithPolicyDecision(
+            decision = FaithPolicyDecision(
                 "review", ("G1P-017",), "expression_restriction_requires_verified_basis_and_human_review",
                 self.policy_version, human_required=True,
             )
+            return self._audit_decision("g1p_provider_profile", decision)
         normalized = {
             "provider_id": profile.provider_id,
             "display_name": profile.display_name,
@@ -433,10 +440,11 @@ class FaithNeutralityEngine:
             "restriction": profile.requested_restriction,
             "restriction_basis": profile.restriction_basis,
         }
-        return FaithPolicyDecision(
+        decision = FaithPolicyDecision(
             "allow", ("G1P-017",), "provider_identity_and_expression_preserved",
             self.policy_version, details={"normalized_profile": normalized},
         )
+        return self._audit_decision("g1p_provider_profile", decision)
 
     def submit_complaint(
         self,
