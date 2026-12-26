@@ -332,11 +332,18 @@ def create_handler(
                             service_evidence=item.get("service_evidence", {}),
                             identity_metadata=item.get("identity_metadata", {}),
                             eligibility_evidence=item.get("eligibility_evidence", {}),
+                            service_evidence_refs=item.get("service_evidence_refs", {}),
+                            service_evidence_observed_at=item.get("service_evidence_observed_at", {}),
                         )
                         for item in providers_raw if isinstance(item, dict)
                     ]
                     result = guard.rank_providers(
-                        providers, RankingRubric(weights=weights), eligibility_criteria
+                        providers,
+                        RankingRubric(
+                            weights=weights,
+                            max_evidence_age_days=int(body.get("max_evidence_age_days", 365)),
+                        ),
+                        eligibility_criteria,
                     )
                 except (KeyError, TypeError, ValueError) as exc:
                     self._send_json(400, {"error": "invalid_provider_ranking_input", "detail": str(exc)})
@@ -345,6 +352,7 @@ def create_handler(
                     "order": list(result.order), "scores": dict(result.scores),
                     "requires_review": result.requires_review, "reason_code": result.reason_code,
                     "policy_version": result.policy_version,
+                    "evidence_refs": {key: list(value) for key, value in result.evidence_refs.items()},
                 })
                 return
             if path == "/g1p/faith-neutrality/consents":
