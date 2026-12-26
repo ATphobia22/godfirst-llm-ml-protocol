@@ -329,6 +329,7 @@ def create_handler(
                             provider_id=str(item["provider_id"]),
                             service_evidence=item.get("service_evidence", {}),
                             identity_metadata=item.get("identity_metadata", {}),
+                            eligibility_evidence=item.get("eligibility_evidence", {}),
                         )
                         for item in providers_raw if isinstance(item, dict)
                     ]
